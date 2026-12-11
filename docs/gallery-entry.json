@@ -1,13 +1,13 @@
 {
     "name": "rex",
     "title": "Rex",
-    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, the way Rex's own picker does, and work in its terminal from your phone or a laptop. Ghostty's own engine (libghostty-vt) draws the screen, so an editor's cursor shapes, its icons, and its clipboard work. It needs Bun, a Rex server, and a runtime folder of its own, ~/.pi-pocket/rex.",
+    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and the /rex command. Zero extra runtime dependencies.",
     "tags": [
         "terminal",
         "shell",
         "pty",
         "rex",
-        "ghostty",
+        "xterm",
         "neovim",
         "editor"
     ],
@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "86dd0b9099080391ac08c4ff2f28d3451b3ae590",
+        "commit": "d564678dd26381b91077eb4a6fa2564d46a28c8b",
         "path": "extensions"
     },
     "files": [

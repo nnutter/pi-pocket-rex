@@ -1,24 +1,21 @@
 # pi-pocket-rex
 
-A real terminal in Pi Pocket, hosted by [Rex](https://www.superlogical.com/rex/docs/installation), drawn by Ghostty's own
-VT engine ([`libghostty-vt`](https://github.com/prime-radiant-inc/ts-libghostty)).
+A real terminal in Pi Pocket, hosted by [Rex](https://www.superlogical.com/rex/docs/installation), rendered client-side with
+pre-bundled [`xterm.js`](https://xtermjs.org/) (WebGL with automatic DOM fallback) inside a decoupled `<rex-terminal>` Web Component.
 
 The shell is not this extension's. It lives in a Rex session, on this machine or on another one over Tailscale, where Rex
 keeps it and where a person can also reach it from Rex's own app. This extension is a window onto those terminals: it
 opens one Rex session of its own, named **Pi Pocket**, gives each conversation a window in it, named after the
-conversation, draws that window's shells in a panel or a page, one pane at a time, and sends what a person types back as the events that the
-block takes. A pane is a split in that window: in Rex both panes show side by side, and here the strip below the bar
-says which pane is shown.
+conversation, streams raw VT bytes directly to the browser for local 60/120fps scrollback and touch selection, and sends
+keys, pastes, mouse events, and resizes back to Rex.
 
 ## What it needs
 
 - **Rex**, on this machine or on a machine that this one can reach. A server on this machine listens on a Unix socket,
   which is what the extension uses by default; one on another machine needs a tailnet listener, which is what
   `rex server run --extra-listen tailnet://:7297` gives it.
-- **Bun** (1.3.13 or newer), because `libghostty-vt` is a Bun FFI binding. Pi Pocket's server runs on Node, so the
-  extension starts a Bun process for each terminal and talks to it in JSON lines. The module finds Bun in `PATH`, in
-  mise's installs, or where its own setting says.
-- **Linux x64 or arm64, or macOS arm64**: the platforms that `libghostty-vt` ships a prebuilt library for.
+- No extra runtime or Bun child process is required — the drop-in runs directly inside Pi Pocket's Node server and serves
+  self-contained ES modules under Pi Pocket's 512 KiB/file gallery cap.
 
 ## Install
 
@@ -28,12 +25,11 @@ bun run scripts/install.ts      # or: mise run ext:install
 
 It writes:
 
-| Where                              | What                                                              |
-| ---------------------------------- | ----------------------------------------------------------------- |
-| `~/.pi-pocket/extensions/rex.ts`   | the module: the host list, the terminals, the routes              |
-| `~/.pi-pocket/extensions/rex/`     | the browser module: the picker, the screen, its stylesheet        |
-| `~/.pi-pocket/extensions/_rex-client.ts` | the connection to a Rex server, and a terminal's stream     |
-| `~/.pi-pocket/rex/`                | the runtime: `rex-host.ts`, `screen.ts`, `escapes.ts`, `libghostty-vt` |
+| Where                                    | What                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `~/.pi-pocket/extensions/rex.ts`         | the owner-only module: host list, raw VT SSE relay, routes, `/rex` command     |
+| `~/.pi-pocket/extensions/_rex-client.ts` | decoupled Rex control & data WebSocket client                                  |
+| `~/.pi-pocket/extensions/rex/`           | browser module: `<rex-terminal>`, pre-bundled xterm.js ESM + addons, switcher  |
 
 Then turn it on in **Menu → Extensions → Rex**. It docks beside the conversation where the Browser and Files panels
 dock, and takes a **tile in the places**. `Control+Backquote` opens and closes it from anywhere.
@@ -100,20 +96,20 @@ that there were more.
 
 ## How it is put together
 
-- `extensions/rex.ts` — the drop-in module. One Rex connection for each machine, one terminal for each block that a
-  person opens, and the routes that the page calls: the host list, create, attach, input, resize, scroll, panes, end.
-- `extensions/_rex-client.ts` — one connection to one Rex server: the hello, its requests and answers, its events, and a
-  terminal's stream with the resume that a dropped connection comes back from.
-- `src/rex-host.ts` — the Bun side: a `Terminal` and a `RenderState` from `libghostty-vt`, fed the bytes of the stream,
-  and a frame of the rows that changed, at most one each 16 ms.
-- `src/screen.ts` — the screen that both hosts share: the runs of a row, the cursor, the frame pacing.
-- `extensions/rex/index.js` — the panel, its page, its tile in the places, and a launcher action.
+- `extensions/rex.ts` — the owner-only drop-in module. One Rex connection per machine, coalesced raw VT byte streaming
+  over SSE backed by a 512 KiB replay buffer, OSC 7501 & `ui.input` notifications, the `/rex` slash command (`list`,
+  `read`, `send`), and HTTP routes for hosts, terminals, panes (split right/below, close), input, paste, focus,
+  clipboard, and resize.
+- `extensions/_rex-client.ts` — decoupled Rex server connection: control WebSocket, requests/events, and resumable data
+  stream with snapshot/APC filtering.
+- `extensions/rex/rex-terminal.js` — decoupled `<rex-terminal>` Web Component wrapping pre-bundled `xterm.js` +
+  `FitAddon` + `WebLinksAddon` + `WebglAddon` (with DOM fallback), theme token sync, two-finger pinch-to-zoom, sticky
+  modifiers, OSC 52 clipboard, and terminal auto-reply suppression.
+- `extensions/rex/terminal.js` — thin Pi Pocket controller connecting SSE/API routes to `<rex-terminal>`.
+- `extensions/rex/index.js` — panel/page shell, in-place quick-switcher overlay, pane strip (switch/close), and iOS &
+  Android touch accessory bar with Paste and combinable modifiers.
 - `extensions/rex/picker.js` — the machines and their sessions, in Rex's form.
-- `extensions/rex/terminal.js` — the screen: runs of cells painted into rows of spans, the cursor, the wheel for
-  scrollback, and a hidden textarea whose keystrokes go to the terminal.
-- `extensions/rex/terminal.css` — the look, from the app's theme tokens.
-
-Why the extra process: `libghostty-vt` imports `bun:ffi`, which Node does not have. Nothing else needs Bun.
+- `extensions/rex/terminal.css` & `extensions/rex/xterm.css` — styling synced to Pi Pocket's theme tokens.
 
 ## A terminal's stream
 
@@ -134,8 +130,7 @@ because by then the shell is no longer waiting for one.
 
 ## Settings
 
-In Menu → Extensions: the socket of this machine's Rex server, the other machines (`label = host`, one for each line),
-the Bun binary, and the runtime folder.
+In Menu → Extensions: the socket of this machine's Rex server, and the other machines (`label = host`, one for each line).
 
 ## Keys
 
