@@ -20,7 +20,17 @@ const runtime = join(data, "rex");
 const dryRun = process.argv.includes("--dry-run");
 
 /** The files that the browser module serves, in the order that they load. */
-const browserModule = ["index.js", "terminal.js", "picker.js", "terminal.css"];
+const browserModule = [
+    "index.js",
+    "terminal.js",
+    "picker.js",
+    "terminal.css",
+    "xterm.js",
+    "xterm-fit.js",
+    "xterm-web-links.js",
+    "xterm-webgl.js",
+    "xterm.css",
+];
 
 /** The runner and the files that it imports: the runtime folder's own, beside `libghostty-vt`. */
 const runtimeFiles = ["rex-host.ts", "screen.ts", "escapes.ts"];

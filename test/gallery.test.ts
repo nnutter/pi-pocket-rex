@@ -41,6 +41,16 @@ test("names every file of the drop-in, with the hash and size that it has now", 
     expect(entry.files.some((each) => each.name.startsWith("rex/"))).toBe(true);
     expect(entry.source.path).toBe("extensions");
     expect(entry.source.commit).toMatch(/^[0-9a-f]{40}$/);
+
+    // Pi Pocket's gallery enforces a 512 KiB per-file and 2 MiB total cap.
+    let total = 0;
+
+    for (const file of entry.files) {
+        expect(file.size).toBeLessThanOrEqual(512 * 1024);
+        total += file.size;
+    }
+
+    expect(total).toBeLessThanOrEqual(2 * 1024 * 1024);
 });
 
 test("declares the routes that the module registers, and the browser module's access", () => {

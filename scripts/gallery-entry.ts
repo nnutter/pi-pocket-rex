@@ -22,6 +22,11 @@ export const FILES = [
     "rex/terminal.js",
     "rex/picker.js",
     "rex/terminal.css",
+    "rex/xterm.js",
+    "rex/xterm-fit.js",
+    "rex/xterm-web-links.js",
+    "rex/xterm-webgl.js",
+    "rex/xterm.css",
 ];
 
 export const commit = (): string =>

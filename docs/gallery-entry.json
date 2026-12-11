@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "e49050426cec3a274ed1730144c67e2b07d1dad0",
+        "commit": "85890099c9faa9bd73554c44d3297f6a48f29892",
         "path": "extensions"
     },
     "files": [
@@ -51,6 +51,31 @@
             "name": "rex/terminal.css",
             "sha256": "0f792352a5dcd7d1b79df955c5157e8fc14a8580b0fe0affbbda0fbcd9d69a70",
             "size": 21290
+        },
+        {
+            "name": "rex/xterm.js",
+            "sha256": "02e01d6a292a62475bb6bdda77b0d7871cc5ea42216994acd71f4cb7ea5ecada",
+            "size": 343768
+        },
+        {
+            "name": "rex/xterm-fit.js",
+            "sha256": "16d2f6b2fffd191d2804c1d23dedebaf9f5d9ed4783824e501c8b1296728b7ae",
+            "size": 1214
+        },
+        {
+            "name": "rex/xterm-web-links.js",
+            "sha256": "f7deb647cd9cc495a21bd02752cd5b72e1f3f8c84cfc60bcedca9f80b59d08c1",
+            "size": 2387
+        },
+        {
+            "name": "rex/xterm-webgl.js",
+            "sha256": "126957692d9bc3b549d42b16463f3b2b83a2fae58f180ec79d38f51f86ef4df8",
+            "size": 125260
+        },
+        {
+            "name": "rex/xterm.css",
+            "sha256": "854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6",
+            "size": 7112
         }
     ],
     "pocketApi": 2,

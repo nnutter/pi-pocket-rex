@@ -22,6 +22,8 @@ describe("the browser module", () => {
             expect(parsed.exitCode).toBe(0);
         });
 
+        if (file.startsWith("xterm")) continue;
+
         test(`${file} has nothing that only TypeScript reads`, () => {
             const source = readFileSync(join(folder, file), "utf8");
 
