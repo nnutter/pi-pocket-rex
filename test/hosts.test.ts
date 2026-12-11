@@ -337,6 +337,32 @@ test("renames a session, window, or pane via POST /rename", async () => {
     });
 });
 
+test("preserves custom Rex block labels across reloads", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:1",
+                    label: "Pi Pocket",
+                    blocks: [
+                        { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "foo" },
+                        { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "shell" },
+                    ],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
+    const fake = module({ local: local.url });
+
+    const rows = await hosts(fake);
+    expect(rows[0]!.sessions[0]!.windows[0]!.panes).toEqual([
+        { block: "block:1", label: "foo" },
+        { block: "block:2", label: "vim README.md" },
+    ]);
+});
+
 test("adds the hosts that the settings name, with the label before the equals sign", async () => {
     const work = serve({ sessions: [{ session_id: "session:2", label: "calm-pine" }] });
     const local = serve();

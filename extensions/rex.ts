@@ -1152,13 +1152,22 @@ export default function createRex(host: Host | null, web: Web) {
         pane: RexBlock,
     ): Promise<string> {
         const block = pane.block_id ?? "";
+        const blockLabel = (pane.label ?? "").trim();
+        const winLabel = (window.label ?? "").trim();
 
         if (mine(hostKey, sessionId, block) || renamedBlocks.has(block)) {
-            const custom = (pane.label ?? "").trim();
-            if (custom !== "") return custom;
+            if (blockLabel !== "") return blockLabel;
+        } else if (
+            blockLabel !== "" &&
+            blockLabel !== "shell" &&
+            blockLabel !== winLabel &&
+            (winLabel === "" || !blockLabel.startsWith(`${winLabel} `))
+        ) {
+            // Preserve custom block labels set in Rex (from Pi Pocket before a reload, Rex.app, or the Rex CLI).
+            return blockLabel;
         }
 
-        if (mine(hostKey, sessionId, block)) return (window.label ?? "").trim();
+        if (mine(hostKey, sessionId, block)) return winLabel;
 
         return await shellTitleOf(client, sessionId, block);
     }
