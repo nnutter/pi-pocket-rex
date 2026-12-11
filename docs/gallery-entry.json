@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "8ac167ea11ef9c34cecfcaa0c6c19e515dff6cc3",
+        "commit": "529d407eae6bafd501491090139a2410dee279b6",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "11119fa6ce24e5ffaa875c250171a46ee175dd6f318c4ea534bbeeb0b34ce274",
-            "size": 87808
+            "sha256": "3d42db936ecb1753e8ffeb080f4c837695024072762d3d8f239aae30d01a4893",
+            "size": 103236
         },
         {
             "name": "_rex-client.ts",
@@ -34,23 +34,23 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "fb431bfa38c483f215b878fdd4d7f4b7c57f8b9afc111f13e3c5d3ddb73acf57",
-            "size": 27261
+            "sha256": "9eabb6a503b446a494894ee2dc13ac5232eaae249db8aa35df0fe4d9ef632186",
+            "size": 28154
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "b341e5a6dad0dbf71d33a91593a71732d0c58be32c5ed25cc5978334c839e65d",
-            "size": 53171
+            "sha256": "01f536edb24fc3eddca282224d407163a008662efa30a02cbc5136d59338da42",
+            "size": 56983
         },
         {
             "name": "rex/picker.js",
-            "sha256": "db3c645c9a552f0d64f3146ddec1939957f730ddb2891a6a8a9e5e4612c3c489",
-            "size": 18150
+            "sha256": "3e8c2d5b6a413f5e80c13c1823dc531720a9e7df02dce98f35277ca27a070d04",
+            "size": 19330
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "b0c33cad72b5440f0bb15968bb3ae7d7c5e9f1e347a82e45f1946d59f479615c",
-            "size": 20349
+            "sha256": "0f792352a5dcd7d1b79df955c5157e8fc14a8580b0fe0affbbda0fbcd9d69a70",
+            "size": 21290
         }
     ],
     "pocketApi": 2,
@@ -73,6 +73,8 @@
             "POST sessions",
             "POST terminals",
             "GET terminals/:id",
+            "GET terminals/:id/panes",
+            "POST terminals/:id/panes",
             "POST terminals/:id/input",
             "POST terminals/:id/paste",
             "POST terminals/:id/focus",

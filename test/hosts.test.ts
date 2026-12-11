@@ -148,6 +148,78 @@ test("names a window that this module made after its conversation", async () => 
     expect(rows[0]!.sessions[0]!.windows).toEqual([{ id: "window:1", label: "Here", block: "block:1" }]);
 });
 
+test("lists each pane of a window, not one shell per window", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:1",
+                    label: "Here",
+                    blocks: [
+                        { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" },
+                        { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Here 2" },
+                    ],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
+    const fake = module(
+        { local: local.url },
+        {
+            [local.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": {
+                        session: "session:1",
+                        window: "window:1",
+                        block: "block:1",
+                        title: "Here",
+                        folder: "/tmp",
+                        panes: ["block:1", "block:2"],
+                    },
+                },
+            },
+        },
+    );
+
+    const rows = await hosts(fake);
+
+    // One row per pane, each with the label of its block: a pane that this module made carries that label.
+    expect(rows[0]!.sessions[0]!.windows).toEqual([
+        { id: "window:1", label: "Here", block: "block:1" },
+        { id: "window:1", label: "Here 2", block: "block:2" },
+    ]);
+});
+
+test("lists each pane of a window that this module did not make, by what runs in each", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:2",
+                    label: "Their own",
+                    blocks: [
+                        { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Their own" },
+                        { block_id: "block:3", creator_name: "com.superlogical.terminal", label: "Their own 2" },
+                    ],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
+    const fake = module({ local: local.url });
+
+    const rows = await hosts(fake);
+
+    expect(rows[0]!.sessions[0]!.windows).toEqual([
+        { id: "window:2", label: "vim README.md", block: "block:2" },
+        { id: "window:2", label: "vim README.md", block: "block:3" },
+    ]);
+});
+
 test("adds the hosts that this machine's server knows, with their own labels and icons", async () => {
     const work = serve({ sessions: [{ session_id: "session:2", label: "calm-pine" }] });
     const local = serve({

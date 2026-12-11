@@ -3,6 +3,46 @@
  * so the terminal follows the theme's light and dark sides.
  */
 
+/*
+ * The panes of a window: a row below the bar, with one button for each pane. The row shows only when the window has
+ * more than one pane, so a single shell has no row to read.
+ */
+.gt-switcher {
+    display: flex;
+    gap: 0.35rem;
+    flex: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.gt-switcher::-webkit-scrollbar {
+    display: none;
+}
+
+.gt-pane {
+    flex: none;
+    max-width: 12rem;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gt-pane.is-current {
+    background: color-mix(in srgb, var(--accent) 16%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    font-weight: 600;
+}
+
 .gt-page {
     display: flex;
     flex-direction: column;

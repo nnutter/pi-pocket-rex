@@ -2,6 +2,7 @@
  * The screen of one terminal: a grid of rows and runs that `rex.ts` sends, drawn as DOM, and a hidden
  * textarea that turns keystrokes into the key events that Ghostty's encoder reads.
  */
+import { targetKeyOf } from "./picker.js";
 
 /** How long a wheel event waits for another one before it is a notch of its own rather than a turn of a trackpad. */
 const NOTCH_MS = 30;
@@ -225,6 +226,8 @@ export class TerminalView {
     #cell = { width: 8, height: 17 };
 
     #id = null;
+    #hostKey = null;
+    #sessionId = null;
     #seq = null;
     #reading = false;
     #cols = 80;
@@ -1174,27 +1177,130 @@ export class TerminalView {
                 return;
             }
 
-            this.#id = answer.terminal.id;
-            this.#apply(answer.frame);
-            this.#publish({
-                // Which Rex session this is: the page around the panel says which Pi Pocket session it is, and those
-                // are not the same thing.
-                host: answer.terminal.hostLabel ?? "",
-                // The name of the window that holds the shell, or the name that the shell gives itself when this
-                // module did not make it.
-                session: answer.terminal.shellTitle ?? answer.terminal.windowLabel ?? "",
-                cwd: answer.terminal.cwd,
-                alive: answer.terminal.alive,
-                exitCode: answer.terminal.exitCode,
-                signal: answer.terminal.signal,
-            });
+            this.#adopt(answer);
+        } catch (error) {
+            if (!this.#destroyed) this.#publish({ error: error.message });
+        } finally {
+            this.#opening = false;
+        }
+    }
 
-            for (const [id, frame] of this.#stashed) {
-                if (id === this.#id) this.#apply(frame);
+    /**
+     * Shows a terminal that was opened: its screen, the panes of its window, and which pane is shown.
+     *
+     * Switching panes replaces the screen: frames of the pane that was shown belong to it, and the screen of the pane
+     * that is shown starts from its own snapshot, so the frame numbers start over.
+     */
+    #adopt(answer) {
+        this.#id = answer.terminal.id;
+        this.#hostKey = answer.terminal.host ?? null;
+        this.#sessionId = answer.terminal.session ?? null;
+        this.#seq = null;
+        this.#rowEls = [];
+        this.#rowSpans = [];
+        this.#grid.querySelectorAll(".gt-row").forEach((row) => row.remove());
+        this.#apply(answer.frame);
+        this.#publish({
+            // Which Rex session this is: the page around the panel says which Pi Pocket session it is, and those
+            // are not the same thing.
+            host: answer.terminal.hostLabel ?? "",
+            // The name of the window that holds the shell, or the name that the shell gives itself when this
+            // module did not make it.
+            session: answer.terminal.shellTitle ?? answer.terminal.windowLabel ?? "",
+            cwd: answer.terminal.cwd,
+            alive: answer.terminal.alive,
+            exitCode: answer.terminal.exitCode,
+            signal: answer.terminal.signal,
+            panes: answer.panes ?? [],
+            pane: answer.terminal.block ?? null,
+        });
+
+        for (const [id, frame] of this.#stashed) {
+            if (id === this.#id) this.#apply(frame);
+        }
+
+        this.#stashed.clear();
+        this.#input.focus({ preventScroll: true });
+    }
+
+    /** Reads the panes of the window that is shown again, after a pane was added in Rex. */
+    async #loadPanes() {
+        if (this.#id === null || this.#destroyed) return;
+
+        try {
+            const found = await this.#pocket.api(`terminals/${this.#id}/panes`);
+
+            if (!this.#destroyed) this.#publish({ panes: found.panes ?? [], pane: this.#state.pane });
+        } catch {
+            // The panes are for the switcher strip, which is a way to another pane and not the screen itself.
+        }
+    }
+
+    /**
+     * Keeps the pane that was chosen, so that a reload comes back to it. The pick is the conversation's own, so
+     * that a pane picked in one conversation does not follow the person into another one.
+     */
+    #rememberPane(block) {
+        if (this.#hostKey === null || this.#sessionId === null) return;
+
+        globalThis.localStorage?.setItem(
+            targetKeyOf(this.#pocket),
+            JSON.stringify({ host: this.#hostKey, session: this.#sessionId, block }),
+        );
+    }
+
+    /** Shows another pane of the same window: one pane shows at a time in the panel. */
+    async switchPane(block) {
+        if (this.#id === null || this.#opening || this.#destroyed || block === this.#state.pane) return;
+
+        this.#opening = true;
+
+        try {
+            const answer = await this.#pocket.api(
+                "terminals",
+                {
+                    host: this.#hostKey,
+                    session: this.#sessionId,
+                    block,
+                    conversation: this.#pocket.conversationId() ?? undefined,
+                    ...this.#fit(),
+                },
+                { method: "POST" },
+            );
+
+            if (this.#destroyed) {
+                void this.#pocket.api(`terminals/${answer.terminal.id}`, undefined, { method: "DELETE" }).catch(() => {});
+                return;
             }
 
-            this.#stashed.clear();
-            this.#input.focus({ preventScroll: true });
+            this.#rememberPane(block);
+            this.#adopt(answer);
+        } catch (error) {
+            if (!this.#destroyed) this.#publish({ error: error.message });
+        } finally {
+            this.#opening = false;
+        }
+    }
+
+    /**
+     * Makes a new pane to the right of the pane that is shown, in the same folder, and shows it.
+     *
+     * A new pane is not a pick: the primary pane stays until a person taps another pane in the strip.
+     */
+    async newPane() {
+        if (this.#id === null || this.#opening || this.#destroyed) return;
+
+        this.#opening = true;
+
+        try {
+            const answer = await this.#pocket.api(`terminals/${this.#id}/panes`, {}, { method: "POST" });
+
+            if (this.#destroyed) {
+                void this.#pocket.api(`terminals/${answer.terminal.id}`, undefined, { method: "DELETE" }).catch(() => {});
+                return;
+            }
+
+            this.#adopt(answer);
         } catch (error) {
             if (!this.#destroyed) this.#publish({ error: error.message });
         } finally {
@@ -1220,6 +1326,7 @@ export class TerminalView {
             }
 
             this.#apply(answer.frame);
+            void this.#loadPanes();
         } catch {
             // The terminal went while the tab was away: the next open makes a new one.
         } finally {

@@ -6,8 +6,9 @@ VT engine ([`libghostty-vt`](https://github.com/prime-radiant-inc/ts-libghostty)
 The shell is not this extension's. It lives in a Rex session, on this machine or on another one over Tailscale, where Rex
 keeps it and where a person can also reach it from Rex's own app. This extension is a window onto those terminals: it
 opens one Rex session of its own, named **Pi Pocket**, gives each conversation a window in it, named after the
-conversation, draws that window's shell in a panel or a page, and sends what a person types back as the events that the
-block takes.
+conversation, draws that window's shells in a panel or a page, one pane at a time, and sends what a person types back as the events that the
+block takes. A pane is a split in that window: in Rex both panes show side by side, and here the strip below the bar
+says which pane is shown.
 
 ## What it needs
 
@@ -40,10 +41,11 @@ dock, and takes a **tile in the places**. `Control+Backquote` opens and closes i
 ## The picker
 
 **Rex sessions**, on the rail, is the tree that Rex's own picker shows: a filter, a heading for each machine with the
-icon that the machine gave itself, the sessions under it, and the windows of each session under those. A tap on a
+icon that the machine gave itself, the sessions under it, and the panes of each session under those. One row is one
+terminal pane, so a window that is split shows one row for each shell in it. A tap on a
 session says which machine to open on, and the terminal is this conversation's window in the Pi Pocket session there. A
-tap on a **window** opens the shell that the window already holds, wherever it is: a shell that a person started in Rex,
-or the window of another conversation of Pi Pocket. That shell keeps its own program, and the terminal only watches it.
+tap on a **pane** opens the shell that the pane already holds, wherever it is: a shell that a person started in Rex,
+or the pane of another conversation of Pi Pocket. That shell keeps its own program, and the terminal only watches it.
 A window that holds no terminal, such as one a person split for an editor, stays on the list without a tap, because a
 page cannot draw one.
 
@@ -64,7 +66,11 @@ The panel is the other way in: `Control+Backquote` opens **this conversation's o
 Pi Pocket session on this machine, named after the conversation and started in its folder the first time that it is
 asked for. A person who comes back to it — after a reload, or from another tab — finds the same window, because the
 module writes down which window is the conversation's. The name of a window is not enough for that: two conversations
-can share a name, such as two worktrees of one branch, and each of them keeps its own shell in its own folder.
+can share a name, such as two worktrees of one branch, and each of them keeps its own shell in its own folder. The
+bar also has a **New pane** button, which splits the window to the right of the pane that is shown, in the same folder,
+running a shell. When the window has more than one pane, a strip below the bar shows one button for each pane, so that
+a person can tell what runs in each pane and show another one. The pane that a fresh open returns to stays the one that
+it was, until a person taps another pane in the strip: Rex focus does not move it.
 
 ## Choosing another machine or window
 
@@ -73,14 +79,15 @@ There are two ways to the picker, and either one is two taps:
 - the **globe** in the terminal's bar, which puts the terminal away and shows the list;
 - **Rex sessions** on the rail, or in the launcher.
 
-The machine that the terminal is on has a **tick** beside it, and so does the window that it shows. Tap a session under
-another machine and the terminal opens this conversation's window there. Tap a window and the terminal opens the shell
-in that window. From then on `Control+Backquote` returns to the same one, and the bar says which machine and window it
+The machine that the terminal is on has a **tick** beside it, and so does the pane that it shows. Tap a session under
+another machine and the terminal opens this conversation's window there. Tap a pane and the terminal opens the shell
+in that pane. From then on `Control+Backquote` returns to the same one, and the bar says which machine and window it
 is. Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
 
-A window that a person made in Rex carries the name that the program in it gives itself, such as the file that an
+A pane that a person made in Rex carries the name that the program in it gives itself, such as the file that an
 editor has open, or the folder that it runs in when the program gives no name. The folder is short: its last three
-parts, and a mark that there were more. A window that Pi Pocket made carries the name of its conversation.
+parts, and a mark that there were more. A pane that Pi Pocket made carries the label of its block, which a new pane
+gets from its window. A window that Pi Pocket made carries the name of its conversation.
 
 A shell that was open before keeps running in Rex when another one is chosen: the terminal only stops watching it. A
 window that the terminal only watches is never closed by Pi Pocket, not when the terminal goes, and not when the
@@ -94,7 +101,7 @@ that there were more.
 ## How it is put together
 
 - `extensions/rex.ts` — the drop-in module. One Rex connection for each machine, one terminal for each block that a
-  person opens, and the routes that the page calls: the host list, create, attach, input, resize, scroll, end.
+  person opens, and the routes that the page calls: the host list, create, attach, input, resize, scroll, panes, end.
 - `extensions/_rex-client.ts` — one connection to one Rex server: the hello, its requests and answers, its events, and a
   terminal's stream with the resume that a dropped connection comes back from.
 - `src/rex-host.ts` — the Bun side: a `Terminal` and a `RenderState` from `libghostty-vt`, fed the bytes of the stream,
@@ -159,11 +166,12 @@ that a signal stopped keeps the panel with what happened and a **New shell** but
 
 A shell lives in Rex, not in the page, so closing the panel, or reloading the page, leaves it running. A tab of the app
 says that it is here, and says goodbye when it goes; when the last tab has gone, the module ends what no tab is watching.
-Each block that it opened closes. Rex closes a window by itself when its last block leaves, and it keeps an empty
+Each block that it opened closes, which is every pane of a window that is being let go, even one that no panel is open
+on: a pane that stayed would strand in the window forever. Rex closes a window by itself when its last block leaves, and it keeps an empty
 session, so the module destroys the Pi Pocket session once no block is left in it; the next terminal makes it again.
 
 **Archiving a conversation** is the other way that a terminal ends, and it does not wait for a tab to go. That
-conversation's block closes rather than being given back, so its window closes with it and the windows of the other
+conversation's blocks close rather than being given back, so its window closes with them and the windows of the other
 conversations stay as they are. The session goes only if that was its last window.
 
 A session that still holds a block stays: an editor, or a program that a person started in Rex beside the shell. A
@@ -171,13 +179,14 @@ reload is a goodbye and a hello a moment apart, so the module waits ten seconds 
 
 A tab that **dies** — a crashed browser, a phone that lost its network — says no goodbye, and would leave its shells
 behind for good. So the module writes down the session that it makes, the blocks that it opened in it, and the window
-that each conversation got, with the name and the folder that it carries, in `~/.pi-pocket/rex/made.json`
+that each conversation got, with the name and the folder that it carries and the panes that this module made in that
+window, in `~/.pi-pocket/rex/made.json`
 (`PI_POCKET_DIR` moves the folder), and a tab that says hello is the moment that it looks at them: a block that no
 conversation owns is closed, and a session in it that no block is left in is destroyed. Whether a client has the session
 open says nothing about a person's work, because Rex.app stays attached to every session there is, so an empty one is a
 leftover. A look waits a minute before the next one, since a reload is a hello too.
 
-A shell that a conversation owns is not one of those. It keeps running, and the person comes back to it: the next
+A shell that a conversation owns is not one of those, nor is a pane of its window while the window lives. They keep running, and the person comes back to them: the next
 terminal of that conversation opens the shell that was there, with the program that was in it still running. A restart of
 Pi Pocket, or of this extension, loses nothing that a conversation owns.
 

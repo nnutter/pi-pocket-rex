@@ -28,3 +28,15 @@ run = "bun run scripts/sidecar.ts"
 [tasks.check]
 description = "Typecheck, and parse the browser module as a browser does"
 run = "bun run check"
+
+[tasks.validate]
+description = "Run all checks"
+run = """
+# Pi Pocket writes `_pocket.d.ts` beside an installed drop-in, so a checkout has no copy of the extension API's types
+# and `tsc` cannot resolve the module's import. This is the copy that Pi Pocket publishes for exactly this (see CI).
+curl -fsSL https://tannermidd.github.io/pi-pocket/docs/pocket.d.ts -o src/_pocket.d.ts
+cp src/_pocket.d.ts extensions/_pocket.d.ts
+bun install
+mise run check
+mise run test:fast
+"""
