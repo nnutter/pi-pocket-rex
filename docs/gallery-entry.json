@@ -1,7 +1,7 @@
 {
     "name": "rex",
     "title": "Rex",
-    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and the /rex command. Zero extra runtime dependencies.",
+    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
     "tags": [
         "terminal",
         "shell",
@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "d564678dd26381b91077eb4a6fa2564d46a28c8b",
+        "commit": "bb286677df79b3155a2571c39a771f52301b0415",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "7a328574e9763f1689a630f8b55834be687d03f46a270f07f3c591ea7b66252c",
-            "size": 105305
+            "sha256": "1a71fa98f1ea439f78dc969e6861f0f39075ccf5bdc2961bba4cba216d043eed",
+            "size": 105326
         },
         {
             "name": "_rex-client.ts",

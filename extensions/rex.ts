@@ -2342,64 +2342,71 @@ export default function createRex(host: Host | null, web: Web) {
     }, OWNER_ONLY);
 
     if (typeof web.command === "function") {
-        web.command("rex", {
-            description: "Inspect or interact with Rex sessions and terminals (list, read, send)",
-            args: "[list | read | send <text>]",
+        const activeTerminalFor = (conversationId: number): Terminal | undefined =>
+            [...terminals.values()].find((t) => t.alive && t.conversation === conversationId) ??
+            [...terminals.values()].find((t) => t.alive);
+
+        web.command("rex-list", {
+            description: "List reachable Rex machines, sessions, and terminal panes",
+            scope: "global",
+            async handler() {
+                const listed = await Promise.all((await hostList()).map((h) => describe(h)));
+                const lines: string[] = [];
+
+                for (const h of listed) {
+                    const err = "error" in h && typeof h.error === "string" ? h.error : "offline";
+                    lines.push(`${h.label} (${h.online ? `${h.sessions.length} sessions` : err})`);
+
+                    for (const s of h.sessions) {
+                        lines.push(`  - ${s.label} [${s.id}]`);
+                        for (const w of s.windows ?? []) lines.push(`      • ${w.label || w.id} (${w.block || "no terminal"})`);
+                    }
+                }
+
+                return { type: "card", output: lines.length > 0 ? lines.join("\n") : "No Rex servers reachable." };
+            },
+        });
+
+        web.command("rex-read", {
+            description: "Read recent plain-text output from the active Rex terminal",
+            scope: "global",
+            async handler(_args, ctx) {
+                const active = activeTerminalFor(ctx.conversationId);
+
+                if (active === undefined) {
+                    return { type: "toast", level: "info", message: "No active Rex terminal to read." };
+                }
+
+                const formatted = await active.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
+                    session_id: active.sessionId,
+                    block_id: active.blockId,
+                    args: { format: "plain", max_bytes: 32_000 },
+                });
+
+                return { type: "card", output: (formatted.content ?? "").trim() || "(empty screen)" };
+            },
+        });
+
+        web.command("rex-send", {
+            description: "Send a command line to the active Rex terminal",
+            args: "<command>",
             scope: "global",
             async handler(args, ctx) {
-                const trimmed = args.trim();
-                const [sub = "list"] = trimmed === "" ? ["list"] : trimmed.split(/\s+/);
-                const arg = trimmed.slice(sub.length).trim();
+                const active = activeTerminalFor(ctx.conversationId);
 
-                if (sub === "list") {
-                    const listed = await Promise.all((await hostList()).map((h) => describe(h)));
-                    const lines: string[] = [];
-
-                    for (const h of listed) {
-                        const err = "error" in h && typeof h.error === "string" ? h.error : "offline";
-                        lines.push(`${h.label} (${h.online ? `${h.sessions.length} sessions` : err})`);
-
-                        for (const s of h.sessions) {
-                            lines.push(`  - ${s.label} [${s.id}]`);
-                            for (const w of s.windows ?? []) lines.push(`      • ${w.label || w.id} (${w.block || "no terminal"})`);
-                        }
-                    }
-
-                    return { type: "card", output: lines.length > 0 ? lines.join("\n") : "No Rex servers reachable." };
+                if (active === undefined) {
+                    return { type: "toast", level: "info", message: "No active Rex terminal to send to." };
                 }
 
-                const active = [...terminals.values()].find((t) => t.alive && t.conversation === ctx.conversationId) ??
-                    [...terminals.values()].find((t) => t.alive);
+                const text = args.trim();
 
-                if (sub === "read") {
-                    if (active === undefined) {
-                        return { type: "toast", level: "info", message: "No active Rex terminal to read." };
-                    }
-
-                    const formatted = await active.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
-                        session_id: active.sessionId,
-                        block_id: active.blockId,
-                        args: { format: "plain", max_bytes: 32_000 },
-                    });
-
-                    return { type: "card", output: (formatted.content ?? "").trim() || "(empty screen)" };
+                if (text === "") {
+                    return { type: "toast", level: "warning", message: "Usage: /rex-send <command>" };
                 }
 
-                if (sub === "send") {
-                    if (active === undefined) {
-                        return { type: "toast", level: "info", message: "No active Rex terminal to send to." };
-                    }
+                await type(active, `${text}\r`);
 
-                    if (arg === "") {
-                        return { type: "toast", level: "warning", message: "Usage: /rex send <command>" };
-                    }
-
-                    await type(active, `${arg}\r`);
-
-                    return { type: "toast", level: "info", message: `Sent to ${displayTitle(active) || active.windowLabel}` };
-                }
-
-                return { type: "toast", level: "warning", message: `Unknown /rex subcommand: ${sub} (try list, read, send)` };
+                return { type: "toast", level: "info", message: `Sent to ${displayTitle(active) || active.windowLabel}` };
             },
         });
     }

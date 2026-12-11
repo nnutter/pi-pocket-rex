@@ -27,7 +27,7 @@ It writes:
 
 | Where                                    | What                                                                           |
 | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| `~/.pi-pocket/extensions/rex.ts`         | the owner-only module: host list, raw VT SSE relay, routes, `/rex` command     |
+| `~/.pi-pocket/extensions/rex.ts`         | the owner-only module: host list, raw VT SSE relay, routes, `/rex-*` commands  |
 | `~/.pi-pocket/extensions/_rex-client.ts` | decoupled Rex control & data WebSocket client                                  |
 | `~/.pi-pocket/extensions/rex/`           | browser module: `<rex-terminal>`, pre-bundled xterm.js ESM + addons, switcher  |
 
@@ -97,9 +97,9 @@ that there were more.
 ## How it is put together
 
 - `extensions/rex.ts` — the owner-only drop-in module. One Rex connection per machine, coalesced raw VT byte streaming
-  over SSE backed by a 512 KiB replay buffer, OSC 7501 & `ui.input` notifications, the `/rex` slash command (`list`,
-  `read`, `send`), and HTTP routes for hosts, terminals, panes (split right/below, close), input, paste, focus,
-  clipboard, and resize.
+  over SSE backed by a 512 KiB replay buffer, OSC 7501 & `ui.input` notifications, `/rex-list`, `/rex-read`, and
+  `/rex-send` slash commands, and HTTP routes for hosts, terminals, panes (split right/below, close), input, paste,
+  focus, clipboard, and resize.
 - `extensions/_rex-client.ts` — decoupled Rex server connection: control WebSocket, requests/events, and resumable data
   stream with snapshot/APC filtering.
 - `extensions/rex/rex-terminal.js` — decoupled `<rex-terminal>` Web Component wrapping pre-bundled `xterm.js` +

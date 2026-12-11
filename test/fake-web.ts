@@ -92,6 +92,11 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
             clientAccess.set(entry, clientOptions?.access);
         },
         command(name: string, spec: { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }) {
+            if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || !name.includes("-")) {
+                throw new Error(
+                    `web.command: ${name}: a name is up to 64 lowercase letters, digits, - and _, starting with a letter, with at least one -`,
+                );
+            }
             commands.set(name, spec);
         },
         settings(fields: unknown[]) {

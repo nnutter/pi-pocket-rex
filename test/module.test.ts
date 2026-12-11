@@ -1683,19 +1683,23 @@ describe("access control", () => {
         await fake.waitFor("status", (each: { status?: string }) => each.status === "blocked");
         expect(fake.notices.some((n) => n.level === "warning" && n.message.includes("Waiting for sudo"))).toBe(true);
 
-        const rexCmd = fake.commands.get("rex");
-        expect(rexCmd?.scope).toBe("global");
+        const listCmd = fake.commands.get("rex-list");
+        const readCmd = fake.commands.get("rex-read");
+        const sendCmd = fake.commands.get("rex-send");
+        expect(listCmd?.scope).toBe("global");
+        expect(readCmd?.scope).toBe("global");
+        expect(sendCmd?.scope).toBe("global");
 
-        const listed = (await rexCmd?.handler("list", { conversationId: 7 })) as { type: string; output: string };
+        const listed = (await listCmd?.handler("", { conversationId: 7 })) as { type: string; output: string };
         expect(listed.type).toBe("card");
         expect(listed.output).toContain("Pi Pocket");
 
-        const read = (await rexCmd?.handler("read", { conversationId: 7 })) as { type: string; output: string };
+        const read = (await readCmd?.handler("", { conversationId: 7 })) as { type: string; output: string };
         expect(read.type).toBe("card");
         expect(read.output).toContain("hello from rex");
 
         server.requests.length = 0;
-        const sent = (await rexCmd?.handler("send echo hi", { conversationId: 7 })) as { type: string };
+        const sent = (await sendCmd?.handler("echo hi", { conversationId: 7 })) as { type: string };
         expect(sent.type).toBe("toast");
         expect(server.requests.at(-1)).toMatchObject({
             method: "com.superlogical.terminal.write",
