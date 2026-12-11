@@ -936,13 +936,13 @@ export default function setup(pocket) {
         return html`<${PickerPage} pocket=${pocket} onOpen=${open} onOpenOwn=${openOwn} />`;
     }
 
-    pocket.page({ id: "sessions", title: "Rex sessions", component: Sessions });
-    pocket.rail({ id: "sessions", title: "Rex sessions", iconPath: STACK, page: "sessions" });
+    pocket.page({ id: "sessions", title: "Rex", component: Sessions });
+    pocket.rail({ id: "sessions", title: "Rex", iconPath: PROMPT, page: "sessions" });
     pocket.launcher({
         id: "sessions",
-        label: "Rex sessions",
+        label: "Rex",
         detail: "every machine that Rex can reach, and the sessions under each",
-        iconPath: STACK,
+        iconPath: PROMPT,
         page: "sessions",
     });
 
