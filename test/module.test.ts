@@ -7,7 +7,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import createRex, { normalizeVtSnapshot, parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
+import createRex, { layoutOfWindow, normalizeVtSnapshot, parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
 import { fakeRex, type FakeRex, type FakeWindow } from "./fake-rex.ts";
 import { RexCallError } from "../extensions/_rex-client.ts";
 import { decodeBase64, fakeWeb, type DataEvent, type FakeWeb, type SnapshotData } from "./fake-web.ts";
@@ -1742,5 +1742,57 @@ describe("access control", () => {
         // No trailing empty rows on normal screen: pass through unchanged.
         const full = "row 1\r\nrow 2\u001b[2;6H";
         expect(normalizeVtSnapshot(full, 24)).toBe(full);
+    });
+
+    test("extracts Rex split layout tree and falls back cleanly when absent", () => {
+        const tree = layoutOfWindow(
+            {
+                window_id: "w1",
+                layers: [
+                    {
+                        kind: "tiled",
+                        layout: {
+                            split: {
+                                direction: "horizontal",
+                                ratio: 0.4,
+                                before: { block_id: "b1" },
+                                after: {
+                                    split: {
+                                        direction: "vertical",
+                                        ratio: 0.6,
+                                        before: { block_id: "b2" },
+                                        after: { block_id: "b3" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                ],
+            },
+            ["b1", "b2", "b3"],
+        );
+
+        expect(tree).toEqual({
+            type: "split",
+            direction: "horizontal",
+            ratio: 0.4,
+            before: { type: "leaf", block: "b1" },
+            after: {
+                type: "split",
+                direction: "vertical",
+                ratio: 0.6,
+                before: { type: "leaf", block: "b2" },
+                after: { type: "leaf", block: "b3" },
+            },
+        });
+
+        const fallback = layoutOfWindow({ window_id: "w2", layers: [] }, ["b1", "b2"]);
+        expect(fallback).toEqual({
+            type: "split",
+            direction: "horizontal",
+            ratio: 0.5,
+            before: { type: "leaf", block: "b1" },
+            after: { type: "leaf", block: "b2" },
+        });
     });
 });

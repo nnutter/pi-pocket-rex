@@ -18,19 +18,19 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "cd720200b5044a2860a97e548ea104a4c472f810",
+        "commit": "f77bfdd39405ca4faabe97c388ea62a8fd761589",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "cf564ef5ead08ad2be25e85fc3ebe2944d2821663f76979c3b1b32d7ae335393",
-            "size": 109573
+            "sha256": "a4cc5e828d8d72fc03e1f0307fa05cbe9a53c075e5d2454d6d83b624467f9f79",
+            "size": 113244
         },
         {
             "name": "_rex-client.ts",
-            "sha256": "cb5948f144650aec5e72c77296faa38c8c4e8aa568dc1ac2be67cb6d9207d319",
-            "size": 29119
+            "sha256": "af3ce884e20bb7311c26d8816915484379da14cfa05bb69a482f21dd6f635a17",
+            "size": 29581
         },
         {
             "name": "rex/index.js",

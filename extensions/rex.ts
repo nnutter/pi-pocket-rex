@@ -16,6 +16,7 @@ import {
     RexStream,
     RexMessageFilter,
     type RexBlock,
+    type RexLayoutNode,
     type RexView,
     type RexWindow,
 } from "./_rex-client.ts";
@@ -1163,11 +1164,11 @@ export default function createRex(host: Host | null, web: Web) {
         hostKey: string,
         sessionId: string,
         windowId: string,
-    ): Promise<{ windowLabel: string; panes: PaneRow[] }> {
+    ): Promise<{ windowLabel: string; panes: PaneRow[]; layout: LayoutNode | null; zoomed: string | null }> {
         const windows = (await view(client, sessionId)).windows ?? [];
         const window = windows.find((each) => each.window_id === windowId);
 
-        if (window === undefined) return { windowLabel: "", panes: [] };
+        if (window === undefined) return { windowLabel: "", panes: [], layout: null, zoomed: null };
 
         const primary = ownerOf(hostKey, sessionId, windowId)?.block ?? "";
         const rows: PaneRow[] = [];
@@ -1183,7 +1184,13 @@ export default function createRex(host: Host | null, web: Web) {
             });
         }
 
-        return { windowLabel: (window.label ?? "").trim(), panes: rows };
+        const layout = layoutOfWindow(
+            window,
+            rows.map((each) => each.block),
+        );
+        const zoomed = typeof window.zoomed_block_id === "string" && window.zoomed_block_id !== "" ? window.zoomed_block_id : null;
+
+        return { windowLabel: (window.label ?? "").trim(), panes: rows, layout, zoomed };
     }
 
     /**
@@ -2202,10 +2209,19 @@ export default function createRex(host: Host | null, web: Web) {
 
             await seedFromRex(existing).catch(() => {});
 
+            const found = await panesOf(client, host.key, sessionId, shell.windowId).catch(() => ({
+                windowLabel: existing.windowLabel,
+                panes: [] as PaneRow[],
+                layout: null as LayoutNode | null,
+                zoomed: null as string | null,
+            }));
+
             return {
                 terminal: summary(existing),
                 snapshot: snapshot(existing),
-                panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+                panes: found.panes,
+                layout: found.layout,
+                zoomed: found.zoomed,
             };
         }
 
@@ -2214,11 +2230,19 @@ export default function createRex(host: Host | null, web: Web) {
         }
 
         const terminal = await start(request, host, sessionId, shell, conversation, cols, rows);
+        const found = await panesOf(client, host.key, sessionId, shell.windowId).catch(() => ({
+            windowLabel: terminal.windowLabel,
+            panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
+        }));
 
         return {
             terminal: summary(terminal),
             snapshot: snapshot(terminal),
-            panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+            panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
         };
     }, OWNER_ONLY);
 
@@ -2246,6 +2270,8 @@ export default function createRex(host: Host | null, web: Web) {
             window: terminal.windowId,
             windowLabel: found.windowLabel,
             panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
         };
     }, OWNER_ONLY);
 
@@ -2285,9 +2311,17 @@ export default function createRex(host: Host | null, web: Web) {
         const found = await panesOf(client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
             windowLabel: anchor.windowLabel,
             panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
         }));
 
-        return { terminal: summary(terminal), snapshot: snapshot(terminal), panes: found.panes };
+        return {
+            terminal: summary(terminal),
+            snapshot: snapshot(terminal),
+            panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
+        };
     }, OWNER_ONLY);
 
     // Closes a split pane in Rex and returns the window's remaining panes.
@@ -2308,9 +2342,11 @@ export default function createRex(host: Host | null, web: Web) {
         const found = await panesOf(anchor.client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
             windowLabel: anchor.windowLabel,
             panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
         }));
 
-        return { ok: true, panes: found.panes };
+        return { ok: true, panes: found.panes, layout: found.layout, zoomed: found.zoomed };
     }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/input", async (request) => {
@@ -2557,6 +2593,70 @@ function unshiftedOf(name: string): number {
     const digit = /^digit_(\d)$/.exec(name);
 
     return digit === null ? 0 : digit[1]!.charCodeAt(0);
+}
+
+/** A simplified split tree of terminal blocks in a window, used by the browser to render split panes. */
+export type LayoutNode =
+    | { type: "leaf"; block: string }
+    | { type: "split"; direction: "horizontal" | "vertical"; ratio: number; before: LayoutNode; after: LayoutNode };
+
+/** Builds a simplified split tree from a Rex window's tiled layer layout, filtering to terminal blocks. */
+export function layoutOfWindow(window: RexWindow, terminalBlocks: readonly string[]): LayoutNode | null {
+    const valid = new Set(terminalBlocks);
+
+    if (valid.size === 0) return null;
+
+    const convert = (node: RexLayoutNode | null | undefined): LayoutNode | null => {
+        if (node === null || node === undefined) return null;
+
+        if (typeof node.block_id === "string" && node.block_id !== "") {
+            return valid.has(node.block_id) ? { type: "leaf", block: node.block_id } : null;
+        }
+
+        if (node.split !== null && node.split !== undefined) {
+            const before = convert(node.split.before);
+            const after = convert(node.split.after);
+
+            if (before !== null && after !== null) {
+                const ratio =
+                    typeof node.split.ratio === "number" && node.split.ratio > 0.05 && node.split.ratio < 0.95
+                        ? node.split.ratio
+                        : 0.5;
+
+                return {
+                    type: "split",
+                    direction: node.split.direction === "vertical" ? "vertical" : "horizontal",
+                    ratio,
+                    before,
+                    after,
+                };
+            }
+
+            return before ?? after;
+        }
+
+        return null;
+    };
+
+    const tiled = (window.layers ?? []).find((each) => each.kind === "tiled") ?? (window.layers ?? [])[0];
+    const parsed = convert(tiled?.layout);
+
+    if (parsed !== null) return parsed;
+
+    // Fallback when a Rex server omits `layout`: place terminal blocks side by side evenly.
+    let tree: LayoutNode = { type: "leaf", block: terminalBlocks[0]! };
+
+    for (let i = 1; i < terminalBlocks.length; i++) {
+        tree = {
+            type: "split",
+            direction: "horizontal",
+            ratio: i / (i + 1),
+            before: tree,
+            after: { type: "leaf", block: terminalBlocks[i]! },
+        };
+    }
+
+    return tree;
 }
 
 /**
