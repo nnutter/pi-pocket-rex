@@ -75,11 +75,14 @@ export class TerminalView {
     #sending = false;
     #reading = false;
 
-    constructor(pocket, { container, onState, onClose, target, forgetTarget }) {
+    #onActivate;
+
+    constructor(pocket, { container, onState, onClose, onActivate, target, forgetTarget }) {
         this.#pocket = pocket;
         this.#container = container;
         this.#onState = onState;
         this.#onClose = onClose;
+        this.#onActivate = onActivate ?? null;
         this.#target = target ?? (() => ({}));
         this.#forgetTarget = forgetTarget ?? (() => {});
         this.#font = Number(globalThis.localStorage?.getItem("x.rex.font")) || 13;
@@ -126,6 +129,7 @@ export class TerminalView {
 
         on("rex-focus", (event) => {
             const inside = event.detail?.inside === true;
+            if (inside) this.#onActivate?.();
             this.#reportFocus(inside);
 
             if (!inside) {
@@ -422,9 +426,13 @@ export class TerminalView {
         this.#publish({
             id: this.#id,
             host: answer.terminal.hostLabel ?? "",
+            hostKey: this.#hostKey ?? "",
+            sessionId: this.#sessionId ?? "",
             session: answer.terminal.title ?? "",
             pane: answer.terminal.block ?? "",
             panes: Array.isArray(answer.panes) ? answer.panes : [],
+            layout: answer.layout ?? null,
+            zoomed: answer.zoomed ?? null,
             owned: answer.terminal.owned === true,
             alive: answer.terminal.alive !== false,
             exitCode: answer.terminal.exitCode ?? null,
@@ -548,7 +556,11 @@ export class TerminalView {
                     this.#onClose?.();
                 }
             } else {
-                this.#publish({ panes: remaining });
+                this.#publish({
+                    panes: remaining,
+                    layout: answer.layout ?? null,
+                    zoomed: answer.zoomed ?? null,
+                });
             }
         } catch (error) {
             if (!this.#destroyed) this.#publish({ error: error.message });

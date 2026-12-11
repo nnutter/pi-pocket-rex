@@ -199,6 +199,134 @@ function useKeyboardRoom(pocket, root, up) {
     }, [up]);
 }
 
+/** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
+function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange }) {
+    const { html, useEffect, useRef, useState } = pocket;
+    const box = useRef(null);
+    const viewRef = useRef(null);
+    const [leafState, setLeafState] = useState({});
+
+    useEffect(() => {
+        const view = new TerminalView(pocket, {
+            container: box.current,
+            onState: (next) => {
+                setLeafState(next);
+                if (Array.isArray(next.panes) && next.layout !== undefined) {
+                    onLayoutChange?.(next);
+                }
+            },
+            onClose: () => onClosePane?.(block),
+            onActivate: () => onActivate?.(block, view),
+            target: () => ({ host: hostKey, session: sessionId, block }),
+            forgetTarget: () => {},
+        });
+
+        viewRef.current = view;
+        if (focused) onActivate?.(block, view);
+        view.open().catch(() => {});
+
+        return () => {
+            viewRef.current = null;
+            view.destroy();
+        };
+    }, [hostKey, sessionId, block]);
+
+    const activate = () => {
+        onActivate?.(block, viewRef.current);
+        viewRef.current?.focus();
+    };
+
+    return html`<div class="gt-leaf ${focused ? "is-focused" : ""}" onPointerDown=${activate}>
+        <div class="gt-leaf-head">
+            <span class="gt-leaf-title" title=${label || leafState.session || "Pane"}>
+                ${label || leafState.session || "Pane"}
+            </span>
+            <div class="gt-leaf-actions">
+                <button
+                    class="gt-leaf-btn"
+                    title="Zoom pane (tab mode)"
+                    aria-label="Zoom pane"
+                    onClick=${(event) => {
+                        event.stopPropagation();
+                        onZoom?.(block);
+                    }}
+                >
+                    ⤢
+                </button>
+                <button
+                    class="gt-leaf-btn"
+                    title=${`Close ${label || "pane"}`}
+                    aria-label=${`Close ${label || "pane"}`}
+                    onClick=${(event) => {
+                        event.stopPropagation();
+                        onClosePane?.(block);
+                    }}
+                >
+                    ×
+                </button>
+            </div>
+        </div>
+        <div class="gt-view" ref=${box}></div>
+    </div>`;
+}
+
+/** Recursively renders Rex's split tree (`horizontal` / `vertical`) with exact ratios. */
+function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange }) {
+    const { html } = pocket;
+
+    if (node === null || node === undefined) return null;
+
+    if (node.type === "leaf") {
+        return html`<${SplitLeaf}
+            key=${`${hostKey}:${sessionId}:${node.block}`}
+            pocket=${pocket}
+            hostKey=${hostKey}
+            sessionId=${sessionId}
+            block=${node.block}
+            label=${labels.get(node.block) ?? ""}
+            focused=${node.block === activeBlock}
+            onActivate=${onActivate}
+            onZoom=${onZoom}
+            onClosePane=${onClosePane}
+            onLayoutChange=${onLayoutChange}
+        />`;
+    }
+
+    const ratio = typeof node.ratio === "number" && node.ratio > 0.05 && node.ratio < 0.95 ? node.ratio : 0.5;
+    const dir = node.direction === "vertical" ? "vertical" : "horizontal";
+
+    return html`<div class="gt-split gt-split--${dir}">
+        <div class="gt-split-slot" style=${`flex: ${ratio} 1 0`}>
+            <${SplitTree}
+                node=${node.before}
+                pocket=${pocket}
+                hostKey=${hostKey}
+                sessionId=${sessionId}
+                labels=${labels}
+                activeBlock=${activeBlock}
+                onActivate=${onActivate}
+                onZoom=${onZoom}
+                onClosePane=${onClosePane}
+                onLayoutChange=${onLayoutChange}
+            />
+        </div>
+        <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
+            <${SplitTree}
+                node=${node.after}
+                pocket=${pocket}
+                hostKey=${hostKey}
+                sessionId=${sessionId}
+                labels=${labels}
+                activeBlock=${activeBlock}
+                onActivate=${onActivate}
+                onZoom=${onZoom}
+                onClosePane=${onClosePane}
+                onLayoutChange=${onLayoutChange}
+            />
+        </div>
+    </div>`;
+}
+
 function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onChoose, forgetTarget }) {
     const { html, useEffect, useRef, useState } = pocket;
 
@@ -211,6 +339,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     useKeyboardRoom(pocket, root, keyboard);
 
     const made = useRef(null);
+    const activeViewRef = useRef(null);
     const keyboardRef = useRef(false);
     // The page's way out, through a ref: a shell that ends asks the page that a person has now to close, and not the one
     // that the first drawing of the page was made with.
@@ -222,8 +351,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
 
     keyboardRef.current = keyboard;
 
-    /** The view of this page's shell. */
-    const view = () => made.current;
+    const panes = Array.isArray(state.panes) ? state.panes : [];
+    const hasSplits = panes.length > 1 && state.layout != null && state.hostKey && state.sessionId;
+    const [zoomed, setZoomed] = useState(false);
+    const [activeBlock, setActiveBlock] = useState("");
+    const splitMode = hasSplits && !zoomed;
+
+    /** The view of whichever pane currently has focus (active split leaf in split mode, or the single view in zoomed/single mode). */
+    const view = () => (splitMode ? (activeViewRef.current ?? made.current) : made.current);
 
     // A panel shows only in a session, so a terminal with no session has one surface, and no button to leave it by. The
     // button's act is the module's: it moves the terminal to the other surface, which draws the same shell.
@@ -233,14 +368,63 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     const restart = () => void view()?.restart();
     const newPaneRight = () => void view()?.newPane("right");
     const newPaneBelow = () => void view()?.newPane("below");
-    const showPane = (block) => () => void view()?.switchPane(block);
+    const showPane = (block) => () => {
+        setActiveBlock(block);
+        void made.current?.switchPane(block);
+    };
     const closePane = (block) => () => void view()?.closePane(block);
     const [switcherOpen, setSwitcherOpen] = useState(false);
+
+    const handleActivateLeaf = (block, leafView) => {
+        setActiveBlock(block);
+        if (leafView) activeViewRef.current = leafView;
+        if (state.hostKey && state.sessionId) {
+            globalThis.localStorage?.setItem(
+                targetKeyOf(pocket),
+                JSON.stringify({ host: state.hostKey, session: state.sessionId, block }),
+            );
+        }
+    };
+
+    const handleZoomBlock = (block) => {
+        if (block && state.hostKey && state.sessionId) {
+            globalThis.localStorage?.setItem(
+                targetKeyOf(pocket),
+                JSON.stringify({ host: state.hostKey, session: state.sessionId, block }),
+            );
+        }
+        setActiveBlock(block);
+        setZoomed(true);
+        void made.current?.switchTarget();
+    };
+
+    const toggleZoom = () => {
+        if (zoomed) {
+            setZoomed(false);
+        } else {
+            handleZoomBlock(activeBlock || state.pane || panes[0]?.block || "");
+        }
+    };
+
+    const handleLeafLayoutChange = (next) => {
+        setState((prev) => ({
+            ...prev,
+            panes: next.panes ?? prev.panes,
+            layout: next.layout ?? prev.layout,
+            zoomed: next.zoomed ?? prev.zoomed,
+            flash: next.flash ?? prev.flash,
+            armed: next.armed ?? prev.armed,
+        }));
+    };
 
     useEffect(() => {
         const view = new TerminalView(pocket, {
             container: box.current,
-            onState: setState,
+            onState: (next) => {
+                setState(next);
+                if (next.pane) setActiveBlock((prev) => prev || next.pane);
+                if (typeof next.zoomed === "string" && next.zoomed !== "") setZoomed(true);
+            },
             onClose: () => closeNow.current(),
             keyboardUp: () => keyboardRef.current,
             target: () => target(),
@@ -254,6 +438,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
 
         return () => {
             made.current = null;
+            activeViewRef.current = null;
             setOpen(null);
 
             // This page is the window of the shell: what a person comes back to keeps running, and the view of it goes.
@@ -324,6 +509,9 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     // A window split in two: right (vertical divider) or below (horizontal divider).
     const SPLIT = "M2.25 2.25h4.5v11.5h-4.5zm7 0h4.5v11.5h-4.5z";
     const SPLIT_BELOW = "M2.25 2.25h11.5v4.5H2.25zm0 7h11.5v4.5H2.25z";
+    // Zoom / unzoom icon for switching between split panes and zoomed tab mode.
+    const ZOOM_IN = "M2 2h4.5v1.5H3.5v3H2V2Zm7.5 0H14v4.5h-1.5v-3h-3V2ZM2 9.5h1.5v3h3V14H2V9.5Zm10.5 0H14V14H9.5v-1.5h3v-3Z";
+    const ZOOM_OUT = "M5.5 2H7v5H2V5.5h3.5V2Zm3.5 0h1.5v3.5H14V7H9V2ZM2 9h5v5H5.5v-3.5H2V9Zm7 0h5v1.5h-3.5V14H9V9Z";
 
     const button = (label, title, run, extra = "") => {
         // One press, one action: the press and the click that may follow it share the one guard.
@@ -420,6 +608,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
                 ${button(icon(SPLIT), "Split right", newPaneRight, "gt-pane-new")}
                 ${button(icon(SPLIT_BELOW), "Split below", newPaneBelow, "gt-pane-new")}
+                ${hasSplits
+                    ? button(
+                          icon(zoomed ? ZOOM_OUT : ZOOM_IN),
+                          zoomed ? "Show split panes" : "Zoom pane (tab mode)",
+                          toggleZoom,
+                          `gt-zoom ${zoomed ? "is-active" : ""}`,
+                      )
+                    : null}
             </div>
             <button
                 class="gt-where-btn"
@@ -465,13 +661,27 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 ${button(icon(OVER_PLUS, GLASS_OVER), "Larger text", () => view()?.setFont(1), "gt-font")}
             </div>
         </div>
-        ${Array.isArray(state.panes) && state.panes.length > 1
+        ${panes.length > 1 && !splitMode
             ? html`<div class="gt-switcher" role="tablist" aria-label="Panes">
-                  ${state.panes.map((row) => pane(row, state.panes.length > 1))}
+                  ${panes.map((row) => pane(row, panes.length > 1))}
               </div>`
             : null}
         <div class="gt-panes">
-            <div class="gt-view" ref=${box}></div>
+            <div class="gt-view ${splitMode ? "gt-hidden" : ""}" ref=${box}></div>
+            ${splitMode
+                ? html`<${SplitTree}
+                      node=${state.layout}
+                      pocket=${pocket}
+                      hostKey=${state.hostKey}
+                      sessionId=${state.sessionId}
+                      labels=${new Map(panes.map((row) => [row.block, row.label]))}
+                      activeBlock=${activeBlock || state.pane}
+                      onActivate=${handleActivateLeaf}
+                      onZoom=${handleZoomBlock}
+                      onClosePane=${(block) => void view()?.closePane(block)}
+                      onLayoutChange=${handleLeafLayoutChange}
+                  />`
+                : null}
             ${switcherOpen
                 ? html`<div class="gt-sheet-backdrop" onClick=${() => setSwitcherOpen(false)}>
                       <div class="gt-sheet" role="dialog" aria-label="Switch Rex session" onClick=${(event) => event.stopPropagation()}>

@@ -225,6 +225,114 @@
     display: flex;
 }
 
+.gt-view.gt-hidden {
+    display: none;
+}
+
+/* Split-pane layout tree (matches Rex's horizontal/vertical splits and ratios). */
+.gt-split {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    gap: 6px;
+}
+
+.gt-split--horizontal {
+    flex-direction: row;
+}
+
+.gt-split--vertical {
+    flex-direction: column;
+}
+
+.gt-split-slot {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+
+.gt-leaf {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    overflow: hidden;
+}
+
+.gt-leaf.is-focused {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
+.gt-leaf .rex-term-host {
+    border: none;
+    border-radius: 0;
+    padding: 6px;
+}
+
+.gt-leaf .rex-term-host:focus-within {
+    box-shadow: none;
+}
+
+.gt-leaf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.15rem 0.45rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    background: color-mix(in srgb, var(--card) 65%, var(--bg));
+    font-size: 0.75rem;
+    color: var(--muted);
+    flex: none;
+    min-height: 24px;
+}
+
+.gt-leaf.is-focused .gt-leaf-head {
+    color: var(--text);
+}
+
+.gt-leaf-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.gt-leaf-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    flex: none;
+}
+
+.gt-leaf-btn {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85rem;
+    line-height: 1;
+    padding: 0.15rem 0.3rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.gt-leaf-btn:hover,
+.gt-leaf-btn:active {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+}
+
+.gt-zoom.is-active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 /* Decoupled <rex-terminal> Web Component hosting xterm.js. */
 .rex-term-host {
     position: relative;
