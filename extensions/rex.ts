@@ -2,18 +2,14 @@
  * Rex: a real terminal in Pi Pocket, hosted by a Rex session on this machine or another.
  *
  * The shell is not this module's. It lives in a Rex terminal block, where Rex keeps it and where a person can also reach
- * it from Rex's own app. This module is the middle: it opens the block's data connection, hands the bytes to a Bun
- * process that draws them with Ghostty's engine (`rex-host.ts`, in its runtime folder), and sends the page's keys and
- * text back as the events that the block takes.
- *
- * Pi Pocket runs on Node, and `libghostty-vt` needs Bun's FFI, so the two processes talk in JSON lines: commands on
- * stdin, frames on stdout. The internet between them and Rex is the part that a dropped connection is resumed from.
+ * it from Rex's own app. This module bridges Rex's control and data WebSockets into Pi Pocket's owner-only HTTP routes
+ * and SSE stream: filtered raw VT bytes flow straight to the browser's `xterm.js` terminal, and keys, text, pastes,
+ * focus, and resizes flow back to Rex.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import {
     RexCallError,
     RexClient,
@@ -25,26 +21,12 @@ import {
 } from "./_rex-client.ts";
 import type { Host, Web, WebRequest, WebSession } from "./_pocket.d.ts";
 
-/**
- * A piece of a row that shares a look: `[text, foreground, background, flags, columns]`. An empty color is the default,
- * and `columns` is how many cells the text covers.
- */
-type Run = [text: string, fg: string, bg: string, flags: number, columns: number];
-
-/** The cursor as the running program asked for it: DECSCUSR's shape, and whether it blinks. */
-type CursorShape = "block" | "underline" | "bar";
-
-/** What the browser needs to draw the screen. Only the rows in `lines` are new since the frame before. */
-interface Frame {
+/** Initial or re-sync terminal state sent to the browser as base64-encoded VT bytes. */
+interface Snapshot {
     seq: number;
-    full: boolean;
     cols: number;
     rows: number;
-    title: string;
-    cursor: { x: number; y: number; visible: boolean; shape: CursorShape; blink: boolean };
-    alt: boolean;
-    scroll: { scrollback: number };
-    lines: Array<{ y: number; runs: Run[] }>;
+    data: string;
 }
 
 /** The block creator that every shell in Rex belongs to. */
@@ -67,8 +49,11 @@ const KEEP_ENDED_MS = 15 * 60_000;
 /** How long the name that a shell gives itself is kept, before Rex is asked for it again. */
 const TITLE_TTL_MS = 60_000;
 
-/** How long a runner has to say that its screen is up. */
-const RUNNER_START_MS = 10_000;
+/** Maximum raw VT bytes retained per terminal for instant reload/re-attach snapshots. */
+const MAX_REPLAY_BYTES = 512 * 1024;
+
+/** Coalesce outgoing SSE data chunks at ~60 Hz so output bursts do not flood SSE. */
+const STREAM_FLUSH_MS = 16;
 
 /** How long a tab that said goodbye waits for another tab to come back: a reload is a goodbye and a hello. */
 const TAB_GRACE_MS = 10_000;
@@ -79,7 +64,7 @@ const SWEEP_EVERY_MS = 60_000;
 /** The file that names the sessions that this module made, under Pi Pocket's data folder. */
 const MADE_FILE = "made.json";
 
-/** One terminal: a block in a Rex session, the runner that draws it, and the screen as it was after the last frame. */
+/** One terminal: a block in a Rex session, its data stream, and its bounded VT replay buffer. */
 interface Terminal {
     id: string;
     /** The Pi Pocket session that this terminal was opened from, and 0 for one that has none. */
@@ -109,21 +94,20 @@ interface Terminal {
     endedAt: number | null;
     exitCode: number | null;
     signal: string | null;
-    proc: ChildProcessWithoutNullStreams;
-    screen: Run[][];
-    cursor: Frame["cursor"];
-    alt: boolean;
-    scrollback: number;
     seq: number;
     client: RexClient;
     stream: RexStream | null;
     filter: RexMessageFilter | null;
-    /** Bytes that came before the screen was seeded: the stream starts before the first paint does. */
+    /** Bounded history of filtered VT bytes for immediate replay on reload or tab wake. */
+    replay: Uint8Array[];
+    replayBytes: number;
+    /** Outgoing filtered VT chunks waiting for the 16ms SSE coalesce timer. */
+    outChunks: Uint8Array[];
+    flushTimer: ReturnType<typeof setTimeout> | null;
+    /** Bytes that came before the screen was seeded: the stream starts before the initial format call finishes. */
     pending: Uint8Array[];
-    /** Whether the seed has been given to the runner, so that bytes can go straight through. */
+    /** Whether the seed has been loaded, so that live stream bytes can flow straight through. */
     seeded: boolean;
-    /** Resolves when the runner says that its screen is up. */
-    markReady: () => void;
 }
 
 /** The shell in a window, which is what a terminal watches. */
@@ -527,20 +511,6 @@ export default function createRex(_host: Host | null, web: Web) {
                 description:
                     "One for each line: a label, =, and a host or URL, or just the host. Empty uses the hosts that this machine's Rex server knows.",
             },
-            {
-                name: "bun",
-                label: "Bun",
-                type: "text",
-                placeholder: "bun",
-                description: "The Bun binary that runs libghostty-vt. Empty finds it in PATH, or in mise's installs.",
-            },
-            {
-                name: "runtime",
-                label: "Runtime folder",
-                type: "text",
-                placeholder: join(homedir(), ".pi-pocket", "rex"),
-                description: "The folder with rex-host.ts and libghostty-vt. Empty uses the placeholder.",
-            },
         ]);
     }
 
@@ -549,38 +519,6 @@ export default function createRex(_host: Host | null, web: Web) {
 
         return typeof value === "string" ? value.trim() : "";
     };
-
-    const runtimeDir = (): string => setting("runtime") || join(homedir(), ".pi-pocket", "rex");
-
-    /** The Bun binary that can run the binding: the setting, `REX_HOST_BUN`, PATH, or mise's installs. */
-    function findBun(): string | null {
-        const named = setting("bun") || process.env.REX_HOST_BUN || "";
-
-        if (named.includes("/")) {
-            if (existsSync(named)) return named;
-        } else if (named !== "") {
-            for (const folder of (process.env.PATH ?? "").split(delimiter)) {
-                if (existsSync(join(folder, named))) return join(folder, named);
-            }
-        }
-
-        const installs = join(homedir(), ".local", "share", "mise", "installs", "bun");
-
-        if (existsSync(installs)) {
-            const found = readdirSync(installs)
-                .map((each) => join(installs, each, "bin", "bun"))
-                .filter((each) => existsSync(each))
-                .sort();
-
-            if (found.length > 0) return found.at(-1)!;
-        }
-
-        for (const candidate of [join(homedir(), ".bun", "bin", "bun"), "/usr/local/bin/bun", "/usr/bin/bun"]) {
-            if (existsSync(candidate)) return candidate;
-        }
-
-        return null;
-    }
 
     /**
      * One server in the person's list: where to reach it, and what to call it. Rex's own picker shows the same thing, a
@@ -1342,81 +1280,93 @@ export default function createRex(_host: Host | null, web: Web) {
         return terminal.owned ? terminal.windowLabel : terminal.shellTitle;
     }
 
-    /** The whole screen, for a page that just opened or reloaded. */
-    function snapshot(terminal: Terminal): Frame {
+    /** The current VT replay buffer as a base64 snapshot for a page that just opened or reloaded. */
+    function snapshot(terminal: Terminal): Snapshot {
         return {
             seq: terminal.seq,
-            full: true,
             cols: terminal.cols,
             rows: terminal.rows,
-            title: terminal.title,
-            cursor: terminal.cursor,
-            alt: terminal.alt,
-            scroll: { scrollback: terminal.scrollback },
-            lines: terminal.screen.map((runs, y) => ({ y, runs })),
+            data: terminal.replay.length === 0 ? "" : Buffer.concat(terminal.replay).toString("base64"),
         };
     }
 
-    function tell(terminal: Terminal, frame: Frame): void {
-        web.send("frame", { id: terminal.id, frame, title: displayTitle(terminal) });
-    }
+    /** Appends filtered VT bytes to the bounded in-memory replay buffer. */
+    function appendReplay(terminal: Terminal, chunk: Uint8Array): void {
+        if (chunk.length === 0) return;
 
-    /** Takes one JSON line from the runner: a frame, a word about the program, or an answer to give the terminal. */
-    function read(terminal: Terminal, line: string): void {
-        let message: Record<string, unknown>;
+        terminal.replay.push(chunk);
+        terminal.replayBytes += chunk.length;
 
-        try {
-            message = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-            return;
-        }
-
-        if (message.t === "frame") {
-            const frame = message as unknown as Frame;
-
-            terminal.seq = frame.seq;
-            terminal.cols = frame.cols;
-            terminal.rows = frame.rows;
-            terminal.title = frame.title;
-
-            // The name that the program gives itself: a shell that this module did not make shows it, and one that it
-            // made keeps the name of the conversation.
-            if (!terminal.owned && frame.title !== "") {
-                terminal.shellTitle = frame.title;
-                shellTitles.set(terminal.blockId, { title: frame.title, at: Date.now() });
-            }
-            terminal.cursor = frame.cursor;
-            terminal.alt = frame.alt;
-            terminal.scrollback = frame.scroll?.scrollback ?? 0;
-
-            if (frame.full || terminal.screen.length !== frame.rows) {
-                terminal.screen = Array.from({ length: frame.rows }, () => []);
-            }
-
-            for (const { y, runs } of frame.lines) {
-                if (y >= 0 && y < terminal.screen.length) terminal.screen[y] = runs;
-            }
-
-            tell(terminal, frame);
-        } else if (message.t === "ready") {
-            terminal.markReady();
-        } else if (message.t === "exit") {
-            if (terminal.alive) ended(terminal, typeof message.code === "number" ? message.code : null);
-        } else if (message.t === "clipboard") {
-            // A program copied something: the clipboard is the browser's and the system's, so the page writes it.
-            web.send("clipboard", { id: terminal.id, selection: message.selection, text: message.text });
-        } else if (message.t === "clipboard-query") {
-            // A program asked what the clipboard holds: the page reads it, and answers through the route.
-            web.send("clipboard-read", { id: terminal.id, selection: message.selection });
-        } else if (message.t === "error" || message.t === "bell") {
-            web.send("notice", { id: terminal.id, kind: String(message.t), message: String(message.message ?? "bell") });
+        while (terminal.replayBytes > MAX_REPLAY_BYTES && terminal.replay.length > 1) {
+            const dropped = terminal.replay.shift()!;
+            terminal.replayBytes -= dropped.length;
         }
     }
 
-    function write(terminal: Terminal, message: Record<string, unknown>): void {
-        if (terminal.proc === null || terminal.proc.stdin.destroyed) return;
+    /** Flushes any coalesced VT bytes to connected browser tabs over SSE. */
+    function flushData(terminal: Terminal): void {
+        if (terminal.flushTimer !== null) {
+            clearTimeout(terminal.flushTimer);
+            terminal.flushTimer = null;
+        }
 
-        terminal.proc.stdin.write(`${JSON.stringify(message)}\n`);
+        if (terminal.outChunks.length === 0) return;
+
+        const merged = Buffer.concat(terminal.outChunks);
+        terminal.outChunks.length = 0;
+
+        terminal.seq += 1;
+
+        web.send("data", {
+            id: terminal.id,
+            seq: terminal.seq,
+            data: merged.toString("base64"),
+            title: displayTitle(terminal),
+        });
+    }
+
+    /** Queues filtered VT bytes for ~16ms coalesced delivery over SSE. */
+    function queueData(terminal: Terminal, chunk: Uint8Array): void {
+        if (chunk.length === 0) return;
+
+        terminal.outChunks.push(chunk);
+
+        if (terminal.flushTimer === null) {
+            terminal.flushTimer = setTimeout(() => flushData(terminal), STREAM_FLUSH_MS);
+            terminal.flushTimer.unref?.();
+        }
+    }
+
+    /** Updates a watched shell's title when the program emits an OSC 0 or OSC 2 title sequence. */
+    function scanTitle(terminal: Terminal, chunk: Uint8Array): void {
+        // Quick byte check for ESC ] (0x1b 0x5d) before decoding.
+        let hasOsc = false;
+
+        for (let i = 0; i < chunk.length - 1; i++) {
+            if (chunk[i] === 0x1b && chunk[i + 1] === 0x5d) {
+                hasOsc = true;
+                break;
+            }
+        }
+
+        if (!hasOsc) return;
+
+        const text = Buffer.from(chunk).toString("utf8");
+        const matches = text.matchAll(/\u001b\]([02]);([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
+        let latest = "";
+
+        for (const match of matches) {
+            latest = (match[2] ?? "").trim();
+        }
+
+        if (latest !== "") {
+            terminal.title = latest;
+
+            if (!terminal.owned) {
+                terminal.shellTitle = latest;
+                shellTitles.set(terminal.blockId, { title: latest, at: Date.now() });
+            }
+        }
     }
 
     /** Types text into the block: the same call for a key's text, a paste, and the terminal's own answers. */
@@ -1430,28 +1380,22 @@ export default function createRex(_host: Host | null, web: Web) {
         });
     }
 
-    /**
-     * Puts the view at the prompt, where what is typed will be. A person who types is looking for the prompt, and the
-     * view may be scrolled back: by the page that types, by another page of the same terminal, or by a page that a
-     * reload left behind. A frame says how long the scrollback is and not where the view is in it, so no page can know
-     * that the view is back, and the module puts it there before the keys go.
-     */
-    function atPrompt(terminal: Terminal): void {
-        write(terminal, { op: "scroll", to: "bottom" });
-    }
-
-    /** Hands a piece of the stream to the runner, without the parts that a screen cannot take. */
+    /** Filters Rex's own stream framing and forwards raw VT bytes to the replay buffer and SSE stream. */
     function feed(terminal: Terminal, bytes: Uint8Array): void {
         const rest = terminal.filter === null ? bytes : terminal.filter.push(bytes);
 
         if (rest !== null && rest.length > 0) {
-            write(terminal, { op: "feed", data: Buffer.from(rest).toString("base64") });
+            scanTitle(terminal, rest);
+            appendReplay(terminal, rest);
+            queueData(terminal, rest);
         }
     }
 
     /** Ends a terminal whose program exited, and says so once. */
     function ended(terminal: Terminal, code: number | null): void {
         if (!terminal.alive) return;
+
+        flushData(terminal);
 
         terminal.alive = false;
         terminal.exitCode = code;
@@ -1477,76 +1421,24 @@ export default function createRex(_host: Host | null, web: Web) {
         }
     }
 
-    /** Starts the runner, which draws the screen that the stream fills, and gives the terminal its process. */
-    function runner(terminal: Terminal, cols: number, rows: number): void {
-        const bun = findBun();
-        const host = join(runtimeDir(), "rex-host.ts");
-
-        if (bun === null) {
-            throw web.error(
-                503,
-                "This extension needs Bun to run libghostty-vt. Install Bun (https://bun.sh), or set the Bun binary in Menu → Extensions → Rex.",
-            );
-        }
-
-        if (!existsSync(host)) {
-            throw web.error(
-                503,
-                `This extension needs its runtime folder, ${runtimeDir()}. Run the install step again (the extension's README tells how).`,
-            );
-        }
-
-        const proc = spawn(bun, ["run", host], {
-            cwd: runtimeDir(),
-            env: process.env as Record<string, string>,
-            stdio: ["pipe", "pipe", "pipe"],
+    /** Refreshes a terminal's replay buffer from Rex's current formatted VT state. */
+    async function seedFromRex(terminal: Terminal): Promise<void> {
+        const painted = await terminal.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
+            session_id: terminal.sessionId,
+            block_id: terminal.blockId,
+            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: MAX_REPLAY_BYTES },
         });
 
-        let buffer = "";
-
-        proc.stdout.setEncoding("utf8");
-        proc.stdout.on("data", (chunk: string) => {
-            buffer += chunk;
-
-            const cut = buffer.lastIndexOf("\n");
-
-            if (cut < 0) return;
-
-            const lines = buffer.slice(0, cut).split("\n");
-
-            buffer = buffer.slice(cut + 1);
-
-            for (const line of lines) {
-                if (line.trim() !== "") read(terminal, line);
-            }
-        });
-
-        proc.stderr.setEncoding("utf8");
-        proc.stderr.on("data", (chunk: string) => {
-            const text = chunk.trim();
-
-            if (text !== "") web.send("notice", { id: terminal.id, kind: "stderr", message: text.slice(0, 500) });
-        });
-
-        proc.on("error", (error) => {
-            web.send("notice", { id: terminal.id, kind: "error", message: error.message });
-        });
-
-        proc.on("exit", (code) => {
-            if (terminal.alive) ended(terminal, code);
-        });
-
-        terminal.proc = proc;
-
-        write(terminal, { op: "start", cols, rows });
+        const seed = Buffer.from(painted.content ?? "", "utf8");
+        terminal.replay = seed.length > 0 ? [seed] : [];
+        terminal.replayBytes = seed.length;
     }
 
     /**
-     * Opens a terminal: own the shell in its window, so that the size is this page's, and start the stream and the
-     * screen together.
+     * Opens a terminal: own the shell in its window, so that the size is this page's, and start streaming its VT bytes.
      */
     async function start(
-        request: WebRequest,
+        _request: WebRequest,
         host: RexHost,
         sessionId: string,
         shell: Shell,
@@ -1592,34 +1484,22 @@ export default function createRex(_host: Host | null, web: Web) {
             endedAt: null,
             exitCode: null,
             signal: null,
-            proc: null as unknown as ChildProcessWithoutNullStreams,
-            screen: Array.from({ length: rows }, () => []),
-            cursor: { x: 0, y: 0, visible: true, shape: "block", blink: false },
-            alt: false,
-            scrollback: 0,
             seq: 0,
             client,
             stream: null,
             filter: null,
+            replay: [],
+            replayBytes: 0,
+            outChunks: [],
+            flushTimer: null,
             pending: [],
             seeded: false,
-            markReady: () => {},
         };
 
-        const ready = new Promise<void>((resolve) => {
-            const timer = setTimeout(() => resolve(), RUNNER_START_MS);
-
-            terminal.markReady = () => {
-                clearTimeout(timer);
-                resolve();
-            };
-        });
-
-        runner(terminal, cols, rows);
         terminals.set(terminal.id, terminal);
 
-        // The stream starts first, so that nothing printed between the paint and the connection is lost: what arrives
-        // before the seed waits in `pending`.
+        // The stream starts first, so that nothing printed between the format snapshot and the connection is lost:
+        // what arrives before the seed waits in `pending`.
         const stream = await RexStream.open({
             client,
             sessionId,
@@ -1642,17 +1522,8 @@ export default function createRex(_host: Host | null, web: Web) {
         terminal.stream = stream;
         terminal.filter = new RexMessageFilter(stream.welcome?.nonce ?? 0n);
 
-        // The screen that is already there: escape sequences that redraw it, so that the page opens on the session as
-        // it stands rather than on an empty screen that the next line of output would half fill.
-        const painted = await client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
-            session_id: sessionId,
-            block_id: blockId,
-            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: 900_000 },
-        });
-
-        await ready;
-
-        write(terminal, { op: "seed", text: painted.content ?? "" });
+        // Seed the replay buffer with the screen that is already there so the browser opens on the live state.
+        await seedFromRex(terminal);
 
         terminal.seeded = true;
 
@@ -1748,15 +1619,14 @@ export default function createRex(_host: Host | null, web: Web) {
     function unwatch(terminal: Terminal): void {
         terminals.delete(terminal.id);
 
+        if (terminal.flushTimer !== null) {
+            clearTimeout(terminal.flushTimer);
+            terminal.flushTimer = null;
+        }
+
+        terminal.outChunks.length = 0;
         terminal.stream?.close();
         terminal.stream = null;
-
-        write(terminal, { op: "kill" });
-
-        const timer = setTimeout(() => terminal.proc.kill(), 1000);
-
-        timer.unref?.();
-        terminal.proc.once("exit", () => clearTimeout(timer));
 
         if (terminal.alive) {
             terminal.alive = false;
@@ -2113,8 +1983,6 @@ export default function createRex(_host: Host | null, web: Web) {
             // is, so that a person can tell the terminal beside their work from the one that a closed tab left behind.
             terminals: [...terminals.values()].map((each) => ({ ...summary(each), session: each.hostLabel })),
             max: MAX_TERMINALS,
-            bun: findBun() !== null,
-            runner: existsSync(join(runtimeDir(), "rex-host.ts")),
         };
     }, OWNER_ONLY);
 
@@ -2223,7 +2091,6 @@ export default function createRex(_host: Host | null, web: Web) {
             if (existing.cols !== cols || existing.rows !== rows) {
                 existing.cols = cols;
                 existing.rows = rows;
-                write(existing, { op: "resize", cols, rows });
                 void existing.client
                     .call(`${TERMINAL_CREATOR}.resize`, {
                         session_id: existing.sessionId,
@@ -2233,9 +2100,11 @@ export default function createRex(_host: Host | null, web: Web) {
                     .catch(() => {});
             }
 
+            await seedFromRex(existing).catch(() => {});
+
             return {
                 terminal: summary(existing),
-                frame: snapshot(existing),
+                snapshot: snapshot(existing),
                 panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
             };
         }
@@ -2248,15 +2117,19 @@ export default function createRex(_host: Host | null, web: Web) {
 
         return {
             terminal: summary(terminal),
-            frame: snapshot(terminal),
+            snapshot: snapshot(terminal),
             panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
         };
     }, OWNER_ONLY);
 
-    web.route("GET", "terminals/:id", (request) => {
+    web.route("GET", "terminals/:id", async (request) => {
         const terminal = find(request);
 
-        return { terminal: summary(terminal), frame: snapshot(terminal) };
+        if (request.query.get("fresh") === "1") {
+            await seedFromRex(terminal).catch(() => {});
+        }
+
+        return { terminal: summary(terminal), snapshot: snapshot(terminal) };
     }, OWNER_ONLY);
 
     // The panes of a window, as the switcher strip shows them: one row for each terminal pane, in the order that Rex
@@ -2313,13 +2186,11 @@ export default function createRex(_host: Host | null, web: Web) {
             panes: [] as PaneRow[],
         }));
 
-        return { terminal: summary(terminal), frame: snapshot(terminal), panes: found.panes };
+        return { terminal: summary(terminal), snapshot: snapshot(terminal), panes: found.panes };
     }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/input", async (request) => {
         const terminal = find(request);
-
-        atPrompt(terminal);
 
         if (typeof request.body.text === "string" && request.body.text !== "") await type(terminal, request.body.text);
 
@@ -2336,8 +2207,6 @@ export default function createRex(_host: Host | null, web: Web) {
 
     web.route("POST", "terminals/:id/paste", async (request) => {
         const terminal = find(request);
-
-        atPrompt(terminal);
 
         await terminal.client.call("block.event", {
             session_id: terminal.sessionId,
@@ -2379,7 +2248,6 @@ export default function createRex(_host: Host | null, web: Web) {
         if (cols !== terminal.cols || rows !== terminal.rows) {
             terminal.cols = cols;
             terminal.rows = rows;
-            write(terminal, { op: "resize", cols, rows });
 
             await terminal.client
                 .call(`${TERMINAL_CREATOR}.resize`, {
@@ -2391,16 +2259,6 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true, cols, rows };
-    }, OWNER_ONLY);
-
-    web.route("POST", "terminals/:id/scroll", (request) => {
-        const terminal = find(request);
-        const to =
-            request.body.to === "bottom" || request.body.to === "top" ? request.body.to : Math.trunc(Number(request.body.to ?? request.body.lines)) || 0;
-
-        write(terminal, { op: "scroll", to });
-
-        return { ok: true };
     }, OWNER_ONLY);
 
     web.route("DELETE", "terminals/:id", (request) => {
@@ -2417,8 +2275,12 @@ export default function createRex(_host: Host | null, web: Web) {
         leaving = null;
 
         for (const terminal of terminals.values()) {
+            if (terminal.flushTimer !== null) {
+                clearTimeout(terminal.flushTimer);
+                terminal.flushTimer = null;
+            }
+
             terminal.stream?.close();
-            terminal.proc.kill();
         }
 
         terminals.clear();

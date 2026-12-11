@@ -197,29 +197,23 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     };
 }
 
-/** A frame as the module sends it. */
-export interface FrameEvent {
+/** A raw VT data event as the module sends it over SSE. */
+export interface DataEvent {
     id: string;
-    frame: {
-        seq: number;
-        full: boolean;
-        cols: number;
-        rows: number;
-        title: string;
-        cursor: { x: number; y: number; visible: boolean };
-        alt: boolean;
-        scroll: { scrollback: number };
-        lines: Array<{ y: number; runs: Array<[string, string, string, number]> }>;
-    };
+    seq: number;
+    data: string;
+    title: string;
 }
 
-/** The words on a frame's rows, joined by lines: what a person would read. */
-export function textOf(frame: FrameEvent["frame"]): string {
-    const rows: string[] = [];
+/** A terminal snapshot returned on open or re-sync. */
+export interface SnapshotData {
+    seq: number;
+    cols: number;
+    rows: number;
+    data: string;
+}
 
-    for (const line of frame.lines) {
-        rows[line.y] = line.runs.map((run) => run[0]).join("");
-    }
-
-    return rows.map((row) => (row ?? "").replace(/\s+$/, "")).join("\n").replace(/\n+$/, "");
+/** Decodes a base64 VT payload from a snapshot or data event into UTF-8 text. */
+export function decodeBase64(data: string): string {
+    return Buffer.from(data, "base64").toString("utf8");
 }

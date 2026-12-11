@@ -1,8 +1,7 @@
 /**
  * The module against a Rex server that this test writes: the block it takes, the ownership and the size that it sets,
- * the stream that it draws, and the calls that a key, a paste, and a resize make on the control connection.
- *
- * The runner is the real one, with `libghostty-vt` in this repository, so a frame here is the frame a page draws.
+ * the raw VT stream that it relays over SSE, and the calls that a key, a paste, and a resize make on the control
+ * connection.
  */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,7 +10,7 @@ import { join } from "node:path";
 import createRex, { rexKeyName, rexKeyOf } from "../extensions/rex.ts";
 import { fakeRex, type FakeRex, type FakeWindow } from "./fake-rex.ts";
 import { RexCallError } from "../extensions/_rex-client.ts";
-import { fakeWeb, textOf, type FakeWeb, type FrameEvent } from "./fake-web.ts";
+import { decodeBase64, fakeWeb, type DataEvent, type FakeWeb, type SnapshotData } from "./fake-web.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -92,7 +91,7 @@ function module(
     writeFileSync(join(state, "rex", "made.json"), JSON.stringify(ledger));
 
     const fake = fakeWeb({
-        settings: { local: server.url, runtime: join(root, "src") },
+        settings: { local: server.url },
         sessions: (options.sessions ?? [{ id: 7, cwd: root }]).map((each) => ({
             ...each,
             title: each.title ?? "Here",
@@ -223,7 +222,7 @@ interface Summary {
 }
 
 async function open(fake: FakeWeb, server: FakeRex, body: Record<string, unknown> = {}) {
-    return fake.call<{ terminal: Summary; frame: FrameEvent["frame"] }>({
+    return fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
         method: "POST",
         path: "terminals",
         body: { host: server.url, conversation: 7, cols: 40, rows: 6, ...body },
@@ -246,7 +245,7 @@ async function until(server: FakeRex, method: string, timeoutMs = 15_000): Promi
     }
 }
 
-test("takes the session's terminal block, and draws its screen", async () => {
+test("takes the session's terminal block, and seeds its initial snapshot", async () => {
     const server = serve();
     const fake = module(server);
 
@@ -258,11 +257,11 @@ test("takes the session's terminal block, and draws its screen", async () => {
     expect(methods(server)).toContain("com.superlogical.terminal.resize");
     expect(methods(server)).toContain("com.superlogical.terminal.format");
 
-    // The first frame is what the terminal already had on its screen.
-    await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("seeded"));
+    // The initial snapshot holds the formatted VT bytes from Rex.
+    expect(decodeBase64(answer.snapshot.data)).toContain("seeded");
 });
 
-test("draws the stream after the snapshot that it starts with", async () => {
+test("streams filtered VT bytes over SSE after dropping Rex's snapshot and APC framing", async () => {
     const server = serve({ screen: "" });
     const fake = module(server);
 
@@ -272,9 +271,9 @@ test("draws the stream after the snapshot that it starts with", async () => {
     server.push(new TextEncoder().encode('GHOSTSNP\u0001\u0000binary junk\u001b_rex1;7;{"type":"resize"}\u001b\\'));
     server.push(new TextEncoder().encode("from the stream\r\n"));
 
-    const frame = await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("from the stream"));
+    const event = await fake.waitFor<DataEvent>("data", (each) => decodeBase64(each.data).includes("from the stream"));
 
-    expect(textOf(frame.frame)).not.toContain("GHOSTSNP");
+    expect(decodeBase64(event.data)).not.toContain("GHOSTSNP");
 });
 
 test("types text, and sends keys and pastes as the events that a block takes", async () => {
@@ -318,50 +317,27 @@ test("types text, and sends keys and pastes as the events that a block takes", a
     });
 });
 
-test("puts the view at the prompt before it types, wherever a page left it", async () => {
-    const server = serve();
+test("retains recent VT output in the replay buffer for reloads", async () => {
+    const server = serve({ screen: "" });
     const fake = module(server);
 
     const { terminal } = await open(fake, server);
 
-    // Rex's own message first, since the stream before it is the snapshot of a screen that no screen takes; then more
-    // lines than the screen's rows, so that the first of them goes above the screen, into the scrollback.
     server.push(new TextEncoder().encode('\u001b_rex1;7;{"type":"resize"}\u001b\\'));
-    server.push(new TextEncoder().encode(Array.from({ length: 20 }, (_, at) => `line ${at}\r\n`).join("")));
+    server.push(new TextEncoder().encode("replay-check-line\r\n"));
 
-    const drawn = await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("line 19"));
+    await fake.waitFor<DataEvent>("data", (each) => decodeBase64(each.data).includes("replay-check-line"));
 
-    await fake.call({
-        method: "POST",
-        path: "terminals/:id/scroll",
+    const current = await fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
+        method: "GET",
+        path: "terminals/:id",
         params: { id: terminal.id },
-        body: { to: "top" },
     });
 
-    const top = await fake.waitFor<FrameEvent>(
-        "frame",
-        (event) => event.frame.seq > drawn.frame.seq && textOf(event.frame).includes("line 0"),
-    );
-
-    expect(textOf(top.frame)).toContain("line 0");
-
-    // A key, from a page that may not be the one that scrolled: what it types goes to a line that is in sight.
-    await fake.call({
-        method: "POST",
-        path: "terminals/:id/input",
-        params: { id: terminal.id },
-        body: { text: "x" },
-    });
-
-    const back = await fake.waitFor<FrameEvent>(
-        "frame",
-        (event) => event.frame.seq > top.frame.seq && textOf(event.frame).includes("line 19"),
-    );
-
-    expect(textOf(back.frame)).toContain("line 19");
+    expect(decodeBase64(current.snapshot.data)).toContain("replay-check-line");
 });
 
-test("resizes both the screen and the terminal in Rex", async () => {
+test("resizes the terminal in Rex and updates the snapshot dimensions", async () => {
     const server = serve();
     const fake = module(server);
 
@@ -382,10 +358,14 @@ test("resizes both the screen and the terminal in Rex", async () => {
         payload: { args: { columns: 100, rows: 30 } },
     });
 
-    // The page's size is the one that the terminal has: a frame of the same size comes back.
-    const frame = await fake.waitFor<FrameEvent>("frame", (event) => event.frame.cols === 100 && event.frame.rows === 30);
+    const current = await fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
+        method: "GET",
+        path: "terminals/:id",
+        params: { id: terminal.id },
+    });
 
-    expect(frame.frame.rows).toBe(30);
+    expect(current.snapshot.cols).toBe(100);
+    expect(current.snapshot.rows).toBe(30);
 });
 
 test("lists the terminals that it holds, with the machine that each is on", async () => {

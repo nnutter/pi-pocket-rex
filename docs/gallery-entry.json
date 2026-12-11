@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "85890099c9faa9bd73554c44d3297f6a48f29892",
+        "commit": "7575598154faef066ba8e6b0e56a5934d25b9d1b",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "45c3c4ee4792cce6bb95f6de80296d555d7d69135d74a228f9151ff369c3100a",
-            "size": 103606
+            "sha256": "a978b89ab69c466105feae8c5e33a5c2b9be50d227b7fb86f306088366d50571",
+            "size": 97495
         },
         {
             "name": "_rex-client.ts",
@@ -105,7 +105,6 @@
             "POST terminals/:id/focus",
             "POST terminals/:id/clipboard",
             "POST terminals/:id/resize",
-            "POST terminals/:id/scroll",
             "DELETE terminals/:id"
         ],
         "client": "owner",
