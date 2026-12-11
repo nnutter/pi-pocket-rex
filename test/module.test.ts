@@ -606,8 +606,13 @@ test("leaves the shell of a window that Rex holds running when the conversation 
 
     await Bun.sleep(300);
 
-    // The window is another program's: an archived conversation stops watching it, and closes nothing.
-    expect(methods(server)).not.toContain("block.close");
+    // The window is another program's: an archived conversation stops watching it, and closes nothing in it. The
+    // shell of the conversation's own window still closes, since archiving closes what this module made for it.
+    expect(server.requests.find((each) => each.method === "block.close")?.payload).toMatchObject({
+        session_id: "session:1",
+        block_id: "block:1",
+    });
+    expect(server.requests.filter((each) => each.method === "block.close")).toHaveLength(1);
     expect(methods(server)).not.toContain("session.close_window");
 });
 
@@ -1041,6 +1046,307 @@ test("starts another window in the same folder when the bar asks for a new shell
 
     // The conversation still comes back to the first window, and the second one is only in Rex.
     expect(conversationsOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: first.terminal.block });
+});
+
+/** A window of a conversation that is split into two shell panes, with the first one as the primary. */
+function splitHere(): FakeWindow {
+    return {
+        window_id: "window:1",
+        label: "Here",
+        focused_block_id: "block:1",
+        blocks: [
+            { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" },
+            { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Here 2" },
+        ],
+    };
+}
+
+/** The panes that the ledger holds for the conversations, by the machine that holds them. */
+function panesOf(
+    state: string,
+): Record<string, Record<string, { block: string; panes: string[] }>> {
+    const held = JSON.parse(readFileSync(join(state, "rex", "made.json"), "utf8")) as Record<string, unknown>;
+    const kept: Record<string, Record<string, { block: string; panes: string[] }>> = {};
+
+    for (const [host, made] of Object.entries(held)) {
+        if (made === null || typeof made !== "object" || Array.isArray(made)) continue;
+
+        const told = (made as { conversations?: Record<string, unknown> }).conversations;
+
+        if (told === undefined || told === null || typeof told !== "object") continue;
+
+        const found: Record<string, { block: string; panes: string[] }> = {};
+
+        for (const [conversation, said] of Object.entries(told)) {
+            if (said === null || typeof said !== "object") continue;
+
+            const entry = said as { block?: string; panes?: unknown };
+
+            if (typeof entry.block !== "string") continue;
+
+            const panes = Array.isArray(entry.panes) ? entry.panes.filter((each) => typeof each === "string") : [entry.block];
+
+            found[conversation] = { block: entry.block, panes };
+        }
+
+        kept[host] = found;
+    }
+
+    return kept;
+}
+
+describe("panes of a window", () => {
+    test("makes a pane to the right of the pane that is shown, in the same folder", async () => {
+        const server = serve();
+        const fake = module(server);
+
+        const { terminal } = await open(fake, server);
+
+        server.requests.length = 0;
+
+        const made = await fake.call<{
+            terminal: Summary;
+            panes: Array<{ block: string; label: string; owned: boolean; primary: boolean }>;
+        }>({ method: "POST", path: "terminals/:id/panes", params: { id: terminal.id } });
+
+        const split = server.requests.find((each) => each.method === "session.new_split");
+
+        expect(split).toMatchObject({
+            payload: {
+                session_id: "session:1",
+                anchor_id: "block:1",
+                direction: "horizontal",
+                side: "after",
+                layout: { block: { flavor: "com.superlogical.terminal.shell", label: "Here 2", options: { cwd: root } } },
+                focus: true,
+            },
+        });
+        expect(made.terminal).toMatchObject({ session: "session:1", block: "block:made-1" });
+        expect(made.panes).toEqual([
+            { block: "block:1", label: "Here", owned: true, primary: true },
+            { block: "block:made-1", label: "Here 2", owned: true, primary: false },
+        ]);
+        expect(panesOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: "block:1", panes: ["block:1", "block:made-1"] });
+    });
+
+    test("lists the panes of a window, with the label that says what runs in each", async () => {
+        const server = serve({ title: "vim README.md" });
+        const fake = module(server);
+
+        const { terminal } = await open(fake, server);
+
+        await fake.call({ method: "POST", path: "terminals/:id/panes", params: { id: terminal.id } });
+
+        const listed = await fake.call<{
+            panes: Array<{ block: string; label: string; owned: boolean }>;
+        }>({ method: "GET", path: "terminals/:id/panes", params: { id: terminal.id } });
+
+        // A pane that this module made carries the label of its block, not the name that a program set.
+        expect(listed.panes.map((each) => each.label)).toEqual(["Here", "Here 2"]);
+        expect(listed.panes.map((each) => each.owned)).toEqual([true, true]);
+    });
+
+    test("lists a watched pane by the name that the program gives itself", async () => {
+        const server = serve({
+            windows: {
+                "session:1": [
+                    {
+                        window_id: "window:2",
+                        label: "Their own",
+                        focused_block_id: "block:2",
+                        blocks: [
+                            { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Their own" },
+                            { block_id: "block:3", creator_name: "com.superlogical.terminal", label: "Their own 2" },
+                        ],
+                    },
+                ],
+            },
+            title: "vim README.md",
+        });
+        const fake = module(server);
+
+        const { terminal } = await open(fake, server, { session: "session:1", block: "block:2" });
+
+        const listed = await fake.call<{ panes: Array<{ block: string; label: string; owned: boolean }> }>({
+            method: "GET",
+            path: "terminals/:id/panes",
+            params: { id: terminal.id },
+        });
+
+        expect(listed.panes.map((each) => each.block)).toEqual(["block:2", "block:3"]);
+        expect(listed.panes.map((each) => each.label)).toEqual(["vim README.md", "vim README.md"]);
+        expect(listed.panes.map((each) => each.owned)).toEqual([false, false]);
+    });
+
+    test("keeps the primary pane of a window when Rex focus moves to another pane", async () => {
+        const server = serve({
+            windows: {
+                "session:1": [
+                    {
+                        window_id: "window:1",
+                        label: "Here",
+                        focused_block_id: "block:2",
+                        blocks: [
+                            { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" },
+                            { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Here 2" },
+                        ],
+                    },
+                ],
+            },
+        });
+        const ledger: Record<string, unknown> = {
+            [server.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": { session: "session:1", window: "window:1", block: "block:1", title: "Here", folder: root, panes: ["block:1", "block:2"] },
+                },
+            },
+        };
+        const fake = module(server, { ledger });
+
+        const answer = await open(fake, server);
+
+        // A person who focused another pane in Rex.app did not ask Pi Pocket to open that pane.
+        expect(answer.terminal).toMatchObject({ session: "session:1", block: "block:1" });
+    });
+
+    test("moves the primary pane when a person picks another pane in the panel", async () => {
+        const server = serve({ windows: { "session:1": [splitHere()] } });
+        const ledger: Record<string, unknown> = {
+            [server.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": { session: "session:1", window: "window:1", block: "block:1", title: "Here", folder: root, panes: ["block:1", "block:2"] },
+                },
+            },
+        };
+        const fake = module(server, { ledger });
+
+        const picked = await open(fake, server, { session: "session:1", block: "block:2" });
+
+        expect(picked.terminal).toMatchObject({ block: "block:2" });
+        expect(panesOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: "block:2" });
+
+        const again = await open(fake, server);
+
+        // A fresh open returns to the pane that was chosen, not to the pane that was first.
+        expect(again.terminal).toMatchObject({ block: "block:2" });
+    });
+
+    test("does not move the primary pane when a person picks a pane of another window", async () => {
+        const server = serve({ windows: { "session:1": [here(), theirs()] } });
+        const fake = module(server);
+
+        await open(fake, server);
+        await open(fake, server, { session: "session:1", block: "block:2" });
+
+        expect(panesOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: "block:1" });
+    });
+
+    test("keeps a pane that this module made while its window lives", async () => {
+        const server = serve({ windows: { "session:1": [splitHere()] } });
+        const ledger: Record<string, unknown> = {
+            [server.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": { session: "session:1", window: "window:1", block: "block:1", title: "Here", folder: root, panes: ["block:1", "block:2"] },
+                },
+            },
+        };
+        const fake = module(server, { ledger });
+
+        server.requests.length = 0;
+
+        await fake.call({ method: "POST", path: "tabs", body: { tab: "phone" } });
+        await Bun.sleep(300);
+
+        // The window still lives, so neither pane is an orphan.
+        expect(methods(server)).not.toContain("block.close");
+        expect(ledgerOf(fake.state)[server.url]?.["session:1"]).toEqual(expect.arrayContaining(["block:1", "block:2"]));
+    }, 30_000);
+
+    test("ends a watched pane without closing it, and gives back an owned pane", async () => {
+        const server = serve({ windows: { "session:1": [here(), theirs()] } });
+        const fake = module(server);
+
+        const watched = await open(fake, server, { session: "session:1", block: "block:2" });
+
+        server.requests.length = 0;
+
+        await fake.call({ method: "DELETE", path: "terminals/:id", params: { id: watched.terminal.id } });
+
+        expect(methods(server)).not.toContain("session.disown_block");
+        expect(methods(server)).not.toContain("block.close");
+
+        const own = await open(fake, server);
+
+        server.requests.length = 0;
+
+        await fake.call({ method: "DELETE", path: "terminals/:id", params: { id: own.terminal.id } });
+        await Bun.sleep(50);
+
+        // An owned pane is given back as the shell of a window always has been, which leaves it in the window.
+        expect(server.requests.find((each) => each.method === "session.disown_block")).toMatchObject({
+            payload: { session_id: "session:1", block_ids: ["block:1"] },
+        });
+        expect(methods(server)).not.toContain("block.close");
+        expect(JSON.stringify(ledgerOf(fake.state))).not.toContain("block:1");
+        expect(panesOf(fake.state)[server.url]?.["7"]?.panes ?? []).not.toContain("block:1");
+    });
+
+    test("closes a pane that no panel is open on when the conversation is archived", async () => {
+        const server = serve({ windows: { "session:1": [splitHere()] } });
+        const ledger: Record<string, unknown> = {
+            [server.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": { session: "session:1", window: "window:1", block: "block:1", title: "Here", folder: root, panes: ["block:1", "block:2"] },
+                },
+            },
+        };
+        const fake = module(server, { ledger });
+
+        await open(fake, server);
+
+        server.requests.length = 0;
+
+        fake.emit("session.archived", { conversationId: 7, archived: true });
+
+        await Bun.sleep(500);
+
+        // Both panes close, even though only one terminal was open: a pane left behind would strand in the window.
+        expect(server.requests.filter((each) => each.method === "block.close").map((each) => (each.payload as { block_id?: string }).block_id)).toEqual(
+            expect.arrayContaining(["block:1", "block:2"]),
+        );
+        expect(methods(server)).toContain("session.destroy");
+    });
+
+    test("closes a pane that no panel is open on when the last tab goes", async () => {
+        const server = serve({ windows: { "session:1": [splitHere()] } });
+        const ledger: Record<string, unknown> = {
+            [server.url]: {
+                blocks: { "session:1": ["block:1", "block:2"] },
+                conversations: {
+                    "7": { session: "session:1", window: "window:1", block: "block:1", title: "Here", folder: root, panes: ["block:1", "block:2"] },
+                },
+            },
+        };
+        const fake = module(server, { ledger });
+
+        await open(fake, server);
+
+        server.requests.length = 0;
+
+        await fake.call({ method: "POST", path: "tabs", body: { tab: "laptop" } });
+        await fake.call({ method: "POST", path: "tabs/gone", body: { tab: "laptop" } });
+
+        await until(server, "session.destroy");
+        await Bun.sleep(300);
+
+        expect(server.requests.filter((each) => each.method === "block.close").map((each) => (each.payload as { block_id?: string }).block_id)).toEqual(
+            expect.arrayContaining(["block:1", "block:2"]),
+        );
+    }, 30_000);
 });
 
 /**

@@ -158,6 +158,11 @@ interface Conversation {
     /** The name of the conversation, and the folder that its shell runs in. */
     title: string;
     folder: string;
+    /**
+     * The shells that this module opened as panes of that window, including the shell in `block` while it is still
+     * owned. A pane in this list survives a reload and a module restart, as the shell in `block` does.
+     */
+    panes: string[];
 }
 
 /**
@@ -250,12 +255,18 @@ export default function createRex(_host: Host | null, web: Web) {
                                 if (typeof said.block !== "string") continue;
                                 if (typeof said.title !== "string" || typeof said.folder !== "string") continue;
 
+                                const saidPanes = (said as Partial<Conversation>).panes;
+                                const panes = Array.isArray(saidPanes)
+                                    ? saidPanes.filter((each) => typeof each === "string")
+                                    : [said.block];
+
                                 machine.conversations.set(conversation, {
                                     session: said.session,
                                     window: said.window,
                                     block: said.block,
                                     title: said.title,
                                     folder: said.folder,
+                                    panes,
                                 });
                             }
                         }
@@ -385,9 +396,93 @@ export default function createRex(_host: Host | null, web: Web) {
         // conversation is another window, and the first one stays the one that the conversation owns.
         if (known !== undefined && known.window !== found.window) return;
 
-        if (known?.title === found.title && known?.folder === found.folder) return;
+        if (
+            known?.title === found.title &&
+            known?.folder === found.folder &&
+            known?.block === found.block &&
+            samePanes(known?.panes, found.panes)
+        ) {
+            return;
+        }
 
         held.conversations.set(key, found);
+        saveLedger();
+    }
+
+    /** Whether two lists of panes hold the same blocks in the same order. */
+    function samePanes(first: readonly string[] | undefined, second: readonly string[] | undefined): boolean {
+        if (first === undefined || second === undefined) return first === second;
+
+        return first.length === second.length && first.every((each, at) => each === second[at]);
+    }
+
+    /**
+     * Says that a block is a pane of a window that a conversation owns, so that a look after a restart keeps it.
+     *
+     * A pane in another window has no conversation to keep it, so it stays an orphan, as the shell of a window that
+     * this module opened for the picker's own row does.
+     */
+    function rememberPane(hostKey: string, sessionId: string, windowId: string, blockId: string): void {
+        const held = ledger.get(hostKey);
+
+        if (held === undefined) return;
+
+        for (const found of held.conversations.values()) {
+            if (found.session !== sessionId || found.window !== windowId) continue;
+            if (found.panes.includes(blockId)) return;
+
+            found.panes = [...found.panes, blockId];
+            saveLedger();
+
+            return;
+        }
+    }
+
+    /**
+     * Says that a pane is no longer an owned pane of its window, because it was given back.
+     *
+     * The primary shell of a window can be given back and still be the shell that a fresh open returns to, so this
+     * does not move the primary. It only ends the claim of the sweep.
+     */
+    function forgetPane(hostKey: string, blockId: string): void {
+        const held = ledger.get(hostKey);
+
+        if (held === undefined) return;
+
+        for (const found of held.conversations.values()) {
+            if (!found.panes.includes(blockId)) continue;
+
+            found.panes = found.panes.filter((each) => each !== blockId);
+            saveLedger();
+
+            return;
+        }
+    }
+
+    /** The window of a conversation, by the session and window that hold it. */
+    function ownerOf(hostKey: string, sessionId: string, windowId: string): Conversation | undefined {
+        for (const found of ledger.get(hostKey)?.conversations.values() ?? []) {
+            if (found.session === sessionId && found.window === windowId) return found;
+        }
+
+        return undefined;
+    }
+
+    /**
+     * Says which pane of a conversation's window a person chose, so that a fresh open returns to that pane.
+     *
+     * A pane in another window is not that window's primary, whatever this conversation is: the choice of a window
+     * that a person made elsewhere does not move the window that this conversation owns.
+     */
+    function pickPrimary(hostKey: string, conversation: number, sessionId: string, windowId: string, blockId: string): void {
+        if (conversation === 0) return;
+
+        const found = ledger.get(hostKey)?.conversations.get(String(conversation));
+
+        if (found === undefined || found.session !== sessionId || found.window !== windowId) return;
+        if (found.block === blockId) return;
+
+        found.block = blockId;
         saveLedger();
     }
 
@@ -734,10 +829,26 @@ export default function createRex(_host: Host | null, web: Web) {
         // The bar's New shell asks for another shell in the same folder, so it never comes back to the one that is
         // already there.
         if (!fresh && own !== undefined) {
-            const shell = shellIn(own)?.block_id;
+            const panes = terminalPanes(own);
+            const held = ledger.get(host.key)?.conversations.get(String(conversation));
+            const primary = held?.block ?? "";
+            const ownPane = panes.find((each) => each.block_id === primary);
 
-            if (typeof shell === "string" && shell !== "") {
-                return { windowId: own.window_id, blockId: shell, windowLabel: name, owned: true };
+            // A window that still holds the shell that a person left is the one that a reload comes back to. Rex focus
+            // is not that shell: a person who focused another pane in Rex.app did not ask Pi Pocket to open that pane.
+            if (ownPane !== undefined) return { windowId: own.window_id, blockId: primary, windowLabel: name, owned: true };
+
+            if (panes.length > 0) {
+                prunePanes(host.key, sessionId, own.window_id, panes);
+
+                const first = panes[0]!;
+                const blockId = (first.block_id ?? "") as string;
+
+                // The shell that was primary is gone from Rex, so the first pane that is still there is the one that a
+                // fresh open comes back to.
+                if (held !== undefined) pickPrimary(host.key, conversation, sessionId, own.window_id, blockId);
+
+                return { windowId: own.window_id, blockId, windowLabel: name, owned: mine(host.key, sessionId, blockId) };
             }
         }
 
@@ -869,6 +980,7 @@ export default function createRex(_host: Host | null, web: Web) {
                 block: blockId,
                 title: name,
                 folder: cwd,
+                panes: [blockId],
             });
         }
 
@@ -937,14 +1049,31 @@ export default function createRex(_host: Host | null, web: Web) {
         return (window.layers ?? []).flatMap((layer) => layer.blocks ?? []);
     }
 
-    /**
-     * The terminal of a window: the one that has the focus, when that one is a terminal, and otherwise the first one.
-     * A window can hold an editor beside a shell, and the shell is what a page can draw.
-     */
-    function shellIn(window: RexWindow): RexBlock | undefined {
-        const shells = blocksOf(window).filter((each) => each.creator_name === TERMINAL_CREATOR);
+    /** The terminal panes of a window, in the order that Rex holds them. A window can hold an editor beside a shell. */
+    function terminalPanes(window: RexWindow): RexBlock[] {
+        return blocksOf(window).filter(
+            (each) => each.creator_name === TERMINAL_CREATOR && typeof each.block_id === "string" && each.block_id !== "",
+        );
+    }
 
-        return shells.find((each) => each.block_id === window.focused_block_id) ?? shells[0];
+    /**
+     * Drops panes that Rex no longer holds in a window, so that the ledger holds only panes that are still there.
+     *
+     * A pane that a person closed in Rex is gone from the window, and keeping it in the ledger would keep it claimed
+     * for nothing.
+     */
+    function prunePanes(hostKey: string, sessionId: string, windowId: string, panes: readonly RexBlock[]): void {
+        const held = ownerOf(hostKey, sessionId, windowId);
+
+        if (held === undefined) return;
+
+        const stillThere = new Set(panes.map((each) => each.block_id ?? ""));
+        const kept = held.panes.filter((each) => stillThere.has(each));
+
+        if (kept.length === held.panes.length) return;
+
+        held.panes = kept;
+        saveLedger();
     }
 
     /** Whether this module made a block: the ledger still says that it holds it, and has not given it back. */
@@ -1010,7 +1139,11 @@ export default function createRex(_host: Host | null, web: Web) {
     }
 
     /**
-     * The windows of a session, each with the shell that a page can show there: what the picker lists under the session.
+     * The panes of a session, each with the pane that a page can show there: what the picker lists under the session.
+     *
+     * One row is one terminal pane, so a window that is split shows one row for each shell in it, not one shell for
+     * the window. A window with no terminal, such as one that holds only an editor, is a row with no pane, so that it
+     * stays on the list without a tap.
      *
      * Rex shows a session's windows to a connection that is attached to it, so a look attaches, reads, and steps out
      * again, unless a terminal of this module is in that session and needs the connection where it is. A session that
@@ -1025,24 +1158,23 @@ export default function createRex(_host: Host | null, web: Web) {
             await client.call("session.attach", { session_id: sessionId });
 
             const windows = (await view(client, sessionId)).windows ?? [];
-            const made = madeWindows(hostKey);
+            const listed: Array<{ id: string; label: string; block: string }> = [];
 
-            const listed = await Promise.all(
-                windows.map(async (window) => {
-                    const shell = shellIn(window);
-                    const block = shell?.block_id ?? "";
+            for (const window of windows) {
+                const panes = terminalPanes(window);
 
-                    // A window that this module made carries the name of its conversation. A window that a person
-                    // made carries the name that the program in it gives itself, so that the list says what runs in
-                    // it rather than "Window 436d154c".
-                    const label =
-                        made.has(window.window_id) || block === ""
-                            ? (window.label ?? "").trim()
-                            : await shellTitleOf(client, sessionId, block);
+                if (panes.length === 0) {
+                    listed.push({ id: window.window_id, label: (window.label ?? "").trim(), block: "" });
+                    continue;
+                }
 
-                    return { id: window.window_id, label, block };
-                }),
-            );
+                for (const pane of panes) {
+                    const block = pane.block_id ?? "";
+                    const label = await paneTitleOf(client, hostKey, sessionId, window, pane);
+
+                    listed.push({ id: window.window_id, label, block });
+                }
+            }
 
             if (!held(hostKey, sessionId)) await stepOut(client, sessionId);
 
@@ -1052,13 +1184,100 @@ export default function createRex(_host: Host | null, web: Web) {
         }
     }
 
-    /** The windows that this module made on a machine, which the ledger names for the conversations that got them. */
-    function madeWindows(hostKey: string): Set<string> {
-        const made = new Set<string>();
+    /**
+     * The label of a pane, which says what runs in it.
+     *
+     * A pane that this module made carries the label of its block, which a new pane gets from its window. A pane that
+     * it only watches carries the name that the program in it gives itself. That is the rule that names a shell that
+     * this module did not make, and it is the same rule here.
+     */
+    async function paneTitleOf(
+        client: RexClient,
+        hostKey: string,
+        sessionId: string,
+        window: RexWindow,
+        pane: RexBlock,
+    ): Promise<string> {
+        const block = pane.block_id ?? "";
 
-        for (const found of ledger.get(hostKey)?.conversations.values() ?? []) made.add(found.window);
+        if (mine(hostKey, sessionId, block)) return (pane.label ?? "").trim() || (window.label ?? "").trim();
 
-        return made;
+        return await shellTitleOf(client, sessionId, block);
+    }
+
+    /** One pane of a window, as the switcher strip shows it. */
+    interface PaneRow {
+        block: string;
+        label: string;
+        owned: boolean;
+        primary: boolean;
+    }
+
+    /**
+     * The terminal panes of one window of a session, with the label of each.
+     *
+     * The connection is asked directly, so the caller attaches first. A window that Rex no longer holds has no panes.
+     */
+    async function panesOf(
+        client: RexClient,
+        hostKey: string,
+        sessionId: string,
+        windowId: string,
+    ): Promise<{ windowLabel: string; panes: PaneRow[] }> {
+        const windows = (await view(client, sessionId)).windows ?? [];
+        const window = windows.find((each) => each.window_id === windowId);
+
+        if (window === undefined) return { windowLabel: "", panes: [] };
+
+        const primary = ownerOf(hostKey, sessionId, windowId)?.block ?? "";
+        const rows: PaneRow[] = [];
+
+        for (const pane of terminalPanes(window)) {
+            const block = pane.block_id ?? "";
+
+            rows.push({
+                block,
+                label: await paneTitleOf(client, hostKey, sessionId, window, pane),
+                owned: mine(hostKey, sessionId, block),
+                primary: block === primary,
+            });
+        }
+
+        return { windowLabel: (window.label ?? "").trim(), panes: rows };
+    }
+
+    /**
+     * A new pane in a window, to the right of the pane that is shown, in the same folder, running a shell.
+     *
+     * In Rex both panes show side by side. In the panel one pane shows at a time, so this only splits the window and
+     * shows the new pane. The block carries a name that no other pane of the window carries, as a new window does.
+     */
+    async function newPaneShell(
+        client: RexClient,
+        hostKey: string,
+        sessionId: string,
+        anchor: Terminal,
+        window: RexWindow,
+        cwd: string,
+    ): Promise<Shell> {
+        const taken = new Set(terminalPanes(window).map((each) => (each.label ?? "").trim()));
+        const label = freeName(taken, (window.label ?? "").trim() || anchor.windowLabel || POCKET_SESSION);
+        const made = await client.call<{ block_ids?: string[] | null }>("session.new_split", {
+            session_id: sessionId,
+            anchor_id: anchor.blockId,
+            direction: "horizontal",
+            side: "after",
+            layout: { block: { flavor: `${TERMINAL_CREATOR}.shell`, label, options: { cwd } } },
+            focus: true,
+        });
+        const blockId = made.block_ids?.[0] ?? "";
+
+        if (blockId === "") throw web.error(502, "Rex made no terminal for that conversation.");
+
+        rememberBlock(hostKey, sessionId, blockId);
+        rememberPane(hostKey, sessionId, anchor.windowId, blockId);
+
+        return { windowId: anchor.windowId, blockId, windowLabel: anchor.windowLabel, owned: true };
     }
 
     /** The terminal that a Rex block belongs to, when this module has one. */
@@ -1447,15 +1666,57 @@ export default function createRex(_host: Host | null, web: Web) {
      * that nobody can see does not keep running.
      *
      * The shell is Rex's, so ending it here closes its block rather than giving the block back, and the session that the
-     * closed blocks leave empty goes with them: an archived conversation is not a place to come back to.
+     * closed blocks leave empty goes with them: an archived conversation is not a place to come back to. Every shell
+     * that this module made as a pane of that window goes with it, even one that no panel is open on: a pane that
+     * stays would strand in the window forever.
      */
     async function close(conversation: number): Promise<void> {
         const watched = [...terminals.values()].filter((terminal) => terminal.conversation === conversation);
         const sessions = sessionsOf(watched);
+        const byKey = new Map(sessions.map((each) => [`${each.hostKey}\u0000${each.sessionId}`, each]));
+
+        // A conversation that was archived while no panel was open still owns its panes, so they close from the ledger
+        // and not only from the terminals that are still open.
+        for (const [hostKey] of [...ledger]) {
+            const found = ledger.get(hostKey)?.conversations.get(String(conversation));
+
+            if (found === undefined) continue;
+
+            const blocks = [found.block, ...found.panes].filter(
+                (each, at, all) => all.indexOf(each) === at && mine(hostKey, found.session, each),
+            );
+
+            if (blocks.length === 0) continue;
+
+            const key = `${hostKey}\u0000${found.session}`;
+            const heldSession = byKey.get(key);
+
+            if (heldSession !== undefined) {
+                for (const block of blocks) {
+                    if (!heldSession.blocks.includes(block)) heldSession.blocks.push(block);
+                }
+
+                continue;
+            }
+
+            const host = (await hostList()).find((each) => each.key === hostKey);
+
+            if (host === undefined) continue;
+
+            try {
+                const client = await online(host);
+                const session: Watched = { client, hostKey, sessionId: found.session, blocks };
+
+                byKey.set(key, session);
+            } catch {
+                // A machine that cannot be asked keeps what it has: a shell that cannot be closed is left for the next
+                // look, rather than forgotten.
+            }
+        }
 
         for (const terminal of watched) unwatch(terminal);
 
-        for (const session of sessions) await letGoOf(session);
+        for (const session of byKey.values()) await letGoOf(session);
     }
 
     /**
@@ -1464,7 +1725,8 @@ export default function createRex(_host: Host | null, web: Web) {
      * show.
      *
      * A block that this module did not open is another program's: it is given back to nobody, because it was never
-     * this module's.
+     * this module's. A pane of a window that this module made is given back the same way, and the other panes of the
+     * window stay: ending one pane does not close the window.
      */
     function end(terminal: Terminal): void {
         unwatch(terminal);
@@ -1472,6 +1734,7 @@ export default function createRex(_host: Host | null, web: Web) {
         if (!terminal.owned) return;
 
         forgetBlock(terminal.hostKey, terminal.blockId);
+        forgetPane(terminal.hostKey, terminal.blockId);
 
         void terminal.client
             .call("session.disown_block", { session_id: terminal.sessionId, block_ids: [terminal.blockId] })
@@ -1565,7 +1828,9 @@ export default function createRex(_host: Host | null, web: Web) {
      * session.
      *
      * A caller closes every block of a session before it asks whether the session is empty: two terminals can share
-     * one, and a look that came between their blocks would find a session that is not empty yet.
+     * one, and a look that came between their blocks would find a session that is not empty yet. A window that is
+     * being let go closes its other own panes as well, even when no terminal holds them: a pane that was made and
+     * left with no panel would otherwise stay in the window forever.
      */
     function sessionsOf(watched: readonly Terminal[]): Watched[] {
         const sessions = new Map<string, Watched>();
@@ -1584,8 +1849,26 @@ export default function createRex(_host: Host | null, web: Web) {
                     sessionId: terminal.sessionId,
                     blocks: [terminal.blockId],
                 });
-            } else {
+            } else if (!found.blocks.includes(terminal.blockId)) {
                 found.blocks.push(terminal.blockId);
+            }
+        }
+
+        for (const terminal of watched) {
+            if (!terminal.owned) continue;
+
+            const owner = ownerOf(terminal.hostKey, terminal.sessionId, terminal.windowId);
+
+            if (owner === undefined) continue;
+
+            const entry = sessions.get(`${terminal.hostKey}\u0000${terminal.sessionId}`);
+
+            if (entry === undefined) continue;
+
+            for (const pane of owner.panes) {
+                if (entry.blocks.includes(pane) || !mine(terminal.hostKey, terminal.sessionId, pane)) continue;
+
+                entry.blocks.push(pane);
             }
         }
 
@@ -1603,6 +1886,7 @@ export default function createRex(_host: Host | null, web: Web) {
         for (const blockId of session.blocks) {
             await session.client.call("block.close", { session_id: session.sessionId, block_id: blockId }).catch(() => {});
             forgetBlock(session.hostKey, blockId);
+            forgetPane(session.hostKey, blockId);
 
             // The window of a conversation goes when its shell closes, so that the conversation gets a new one.
             forgetWindow(session.hostKey, blockId);
@@ -1651,12 +1935,14 @@ export default function createRex(_host: Host | null, web: Web) {
 
                         // A shell that a conversation owns is not an orphan: the person comes back to it, and the
                         // module finds it again by the window that the ledger holds for that conversation. This is
-                        // what keeps a shell alive across a restart of Pi Pocket.
+                        // what keeps a shell alive across a restart of Pi Pocket. A pane of that window is the same:
+                        // the window still lives, so the pane that this module made is not an orphan either.
                         if (claimed(host.key, blockId)) continue;
 
                         if (!(await closeForGood(client, sessionId, blockId))) continue;
 
                         blocks.delete(blockId);
+                        forgetPane(host.key, blockId);
 
                         // The window of a conversation goes when its shell closes, so that the conversation gets a new
                         // one the next time that it asks for a shell.
@@ -1710,10 +1996,10 @@ export default function createRex(_host: Host | null, web: Web) {
         return false;
     }
 
-    /** Whether a conversation owns the block: the shell of a window that the ledger holds for one. */
+    /** Whether a conversation owns the block: the shell of a window that the ledger holds for one, or a pane of it. */
     function claimed(hostKey: string, blockId: string): boolean {
         for (const found of ledger.get(hostKey)?.conversations.values() ?? []) {
-            if (found.block === blockId) return true;
+            if (found.block === blockId || found.panes.includes(blockId)) return true;
         }
 
         return false;
@@ -1918,6 +2204,12 @@ export default function createRex(_host: Host | null, web: Web) {
             shell = await shellFor(request, host, sessionId, conversation, fresh);
         }
 
+        // A pane that a person chose in the panel is the pane that a fresh open returns to, when it is a pane of the
+        // conversation's own window. A choice of another window does not move that window's primary.
+        if (picked && shell !== undefined) {
+            pickPrimary(host.key, conversation, sessionId, shell.windowId, shell.blockId);
+        }
+
         // One terminal for each shell: a page that reloads finds the one that it left rather than a second stream.
         const existing = [...terminals.values()].find((each) => each.alive && each.hostKey === host.key && each.blockId === shell.blockId);
 
@@ -1938,7 +2230,11 @@ export default function createRex(_host: Host | null, web: Web) {
                     .catch(() => {});
             }
 
-            return { terminal: summary(existing), frame: snapshot(existing) };
+            return {
+                terminal: summary(existing),
+                frame: snapshot(existing),
+                panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+            };
         }
 
         if ([...terminals.values()].filter((each) => each.alive).length >= MAX_TERMINALS) {
@@ -1947,13 +2243,74 @@ export default function createRex(_host: Host | null, web: Web) {
 
         const terminal = await start(request, host, sessionId, shell, conversation, cols, rows);
 
-        return { terminal: summary(terminal), frame: snapshot(terminal) };
+        return {
+            terminal: summary(terminal),
+            frame: snapshot(terminal),
+            panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+        };
     });
 
     web.route("GET", "terminals/:id", (request) => {
         const terminal = find(request);
 
         return { terminal: summary(terminal), frame: snapshot(terminal) };
+    });
+
+    // The panes of a window, as the switcher strip shows them: one row for each terminal pane, in the order that Rex
+    // holds them. In the panel one pane shows at a time, so the strip is the way to another pane of the same window.
+    web.route("GET", "terminals/:id/panes", async (request) => {
+        const terminal = find(request);
+
+        await terminal.client.call("session.attach", { session_id: terminal.sessionId }).catch(() => {});
+
+        const found = await panesOf(terminal.client, terminal.hostKey, terminal.sessionId, terminal.windowId);
+
+        return {
+            session: terminal.sessionId,
+            window: terminal.windowId,
+            windowLabel: found.windowLabel,
+            panes: found.panes,
+        };
+    });
+
+    // A new pane to the right of the pane that is shown, in the same folder, running a shell. In Rex both panes show
+    // side by side. In the panel the new pane shows, and the strip shows both.
+    web.route("POST", "terminals/:id/panes", async (request) => {
+        closeArchived(request.sessions());
+
+        const anchor = find(request);
+
+        if ([...terminals.values()].filter((each) => each.alive).length >= MAX_TERMINALS) {
+            throw web.error(429, `That is ${MAX_TERMINALS} terminals at once. End one first.`);
+        }
+
+        const client = anchor.client;
+
+        await client.call("session.attach", { session_id: anchor.sessionId });
+
+        const windows = (await view(client, anchor.sessionId)).windows ?? [];
+        const window = windows.find((each) => each.window_id === anchor.windowId);
+
+        if (window === undefined || !terminalPanes(window).some((each) => each.block_id === anchor.blockId)) {
+            throw web.error(404, "Rex has no such window.");
+        }
+
+        const folder = anchor.conversation !== 0 ? folderOf(request.sessions(), anchor.conversation) : homedir();
+        const shell = await newPaneShell(client, anchor.hostKey, anchor.sessionId, anchor, window, folder);
+        const host: RexHost = {
+            key: anchor.hostKey,
+            label: anchor.hostLabel,
+            icon: "",
+            endpoint: anchor.hostKey,
+            local: false,
+        };
+        const terminal = await start(request, host, anchor.sessionId, shell, anchor.conversation, anchor.cols, anchor.rows);
+        const found = await panesOf(client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
+            windowLabel: anchor.windowLabel,
+            panes: [] as PaneRow[],
+        }));
+
+        return { terminal: summary(terminal), frame: snapshot(terminal), panes: found.panes };
     });
 
     web.route("POST", "terminals/:id/input", async (request) => {
