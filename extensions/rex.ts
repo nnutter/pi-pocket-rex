@@ -80,6 +80,8 @@ interface Terminal {
     blockId: string;
     /** Whether this module opened the block. One that it watches was Rex's before, and stays Rex's to close. */
     owned: boolean;
+    /** Whether this connection currently holds Rex size ownership (`session.own_block`) for this block. */
+    claimed: boolean;
     cols: number;
     rows: number;
     createdAt: number;
@@ -1246,6 +1248,18 @@ export default function createRex(host: Host | null, web: Web) {
         const envelope = event.payload as { session_id?: string; event?: { type?: string; payload?: unknown } } | undefined;
         const inner = envelope?.event;
 
+        if (inner?.type === "block_owner_changed") {
+            const changed = inner.payload as { block_id?: string; owner?: string | null } | undefined;
+            const terminal = terminalOf(hostEntry.key, envelope?.session_id ?? "", changed?.block_id ?? "");
+            const selfId = terminal?.client.welcome?.client?.id;
+
+            if (terminal !== undefined && selfId !== undefined && changed?.owner !== selfId) {
+                terminal.claimed = false;
+            }
+
+            return;
+        }
+
         if (inner?.type !== "block_event") return;
 
         const said = inner.payload as { block_id?: string; name?: string; payload?: { exit_code?: number } } | undefined;
@@ -1254,6 +1268,38 @@ export default function createRex(host: Host | null, web: Web) {
         if (terminal === undefined) return;
 
         if (said?.name === "child_exited") ended(terminal, typeof said.payload?.exit_code === "number" ? said.payload.exit_code : null);
+    }
+
+    /** Claims Rex size ownership (`mode: "take"`) and resizes the block to match this browser's viewport. */
+    async function ensureClaimed(terminal: Terminal): Promise<void> {
+        if (terminal.claimed || !terminal.alive) return;
+
+        terminal.claimed = true;
+
+        try {
+            await terminal.client.call("session.own_block", {
+                session_id: terminal.sessionId,
+                block_ids: [terminal.blockId],
+                mode: "take",
+            });
+            await terminal.client.call(`${TERMINAL_CREATOR}.resize`, {
+                session_id: terminal.sessionId,
+                block_id: terminal.blockId,
+                args: { columns: terminal.cols, rows: terminal.rows },
+            });
+        } catch {
+            terminal.claimed = false;
+        }
+    }
+
+    /** Releases Rex size ownership on a watched block so Rex.app can reclaim its viewport size. */
+    function releaseClaim(terminal: Terminal): void {
+        if (!terminal.claimed || terminal.owned) return;
+
+        terminal.claimed = false;
+        void terminal.client
+            .call("session.disown_block", { session_id: terminal.sessionId, block_ids: [terminal.blockId] })
+            .catch(() => {});
     }
 
     /** A host's connection ended. The streams on it resume or end by themselves; the list says that it is offline. */
@@ -1526,6 +1572,7 @@ export default function createRex(host: Host | null, web: Web) {
             windowLabel: shell.windowLabel,
             blockId,
             owned: shell.owned,
+            claimed: shell.owned,
             cols,
             rows,
             createdAt: Date.now(),
@@ -1686,6 +1733,8 @@ export default function createRex(host: Host | null, web: Web) {
 
             web.send("exit", { id: terminal.id, code: null, signal: null });
         }
+
+        releaseClaim(terminal);
     }
 
     /**
@@ -2267,6 +2316,8 @@ export default function createRex(host: Host | null, web: Web) {
     web.route("POST", "terminals/:id/input", async (request) => {
         const terminal = find(request);
 
+        await ensureClaimed(terminal);
+
         if (typeof request.body.text === "string" && request.body.text !== "") await type(terminal, request.body.text);
 
         for (const key of Array.isArray(request.body.keys) ? (request.body.keys as unknown[]).slice(0, 32) : []) {
@@ -2283,6 +2334,8 @@ export default function createRex(host: Host | null, web: Web) {
     web.route("POST", "terminals/:id/paste", async (request) => {
         const terminal = find(request);
 
+        await ensureClaimed(terminal);
+
         await terminal.client.call("block.event", {
             session_id: terminal.sessionId,
             block_id: terminal.blockId,
@@ -2294,11 +2347,14 @@ export default function createRex(host: Host | null, web: Web) {
 
     web.route("POST", "terminals/:id/focus", async (request) => {
         const terminal = find(request);
+        const inside = request.body.inside === true;
+
+        if (inside) await ensureClaimed(terminal);
 
         await terminal.client.call("block.event", {
             session_id: terminal.sessionId,
             block_id: terminal.blockId,
-            event: { type: "focus", payload: { action: request.body.inside === true ? "in" : "out" } },
+            event: { type: "focus", payload: { action: inside ? "in" : "out" } },
         });
 
         return { ok: true };

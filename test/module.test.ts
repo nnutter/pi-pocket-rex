@@ -550,7 +550,17 @@ test("shows the shell of a window that Rex already holds, without taking it from
         body: { text: "echo\r" },
     });
 
+    // Typing into a watched block claims size ownership (`mode: "take"`) and resizes it to the browser viewport
+    // so full-screen TUIs stay aligned, then sends the input.
     expect(server.requests[0]).toMatchObject({
+        method: "session.own_block",
+        payload: { session_id: "session:1", block_ids: ["block:2"], mode: "take" },
+    });
+    expect(server.requests[1]).toMatchObject({
+        method: "com.superlogical.terminal.resize",
+        payload: { session_id: "session:1", block_id: "block:2" },
+    });
+    expect(server.requests[2]).toMatchObject({
         method: "com.superlogical.terminal.write",
         payload: { session_id: "session:1", block_id: "block:2" },
     });

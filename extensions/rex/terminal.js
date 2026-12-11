@@ -234,11 +234,14 @@ export class TerminalView {
         if (this.#id === null || this.#destroyed) return;
 
         clearTimeout(this.#focusTimer);
+        // Report focus-in immediately so Rex claims size ownership and resizes TUIs before the first keystroke;
+        // debounce focus-out slightly so tapping a toolbar key does not flicker focus.
+        const delay = inside ? 0 : 250;
         this.#focusTimer = setTimeout(() => {
             if (inside === this.#reported) return;
             this.#reported = inside;
             this.#pocket.api(`terminals/${this.#id}/focus`, { inside }).catch(() => {});
-        }, 250);
+        }, delay);
     }
 
     async #copy(text) {
