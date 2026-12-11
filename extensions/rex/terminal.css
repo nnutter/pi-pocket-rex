@@ -422,7 +422,11 @@
     align-items: center;
     gap: 6px;
     flex: none;
-    padding: 2px 0 0;
+    padding: 2px 0 env(safe-area-inset-bottom, 0px);
+}
+
+.gt-key-paste {
+    font-weight: 600;
 }
 
 .gt-key {
@@ -830,6 +834,79 @@
 }
 
 /* Which Rex session this is, in the bar: it gives way to the buttons, and its own words end in an ellipsis. */
+/* Tappable session/window title button in the header bar with live connection status dot. */
+.gt-where-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.gt-where-btn:hover,
+.gt-where-btn:focus-visible {
+    background: var(--card);
+    border-color: var(--line);
+}
+
+.gt-where-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gt-where-caret {
+    flex: none;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.gt-status-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--muted);
+}
+
+.gt-status-dot.is-alive {
+    background: var(--ok, #3dd68c);
+}
+
+.gt-status-dot.is-connecting {
+    background: var(--warn, #f5a524);
+}
+
+.gt-status-dot.is-ended {
+    background: var(--danger, #f35d6a);
+}
+
+.gt-kb-toggle.is-active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+@media (max-width: 599px) {
+    .gt-page {
+        gap: 0.3rem;
+    }
+
+    .rex-term-host {
+        padding: 4px;
+        border-radius: 6px;
+    }
+}
+
 .gt-where {
     flex: 1 1 auto;
     min-width: 0;

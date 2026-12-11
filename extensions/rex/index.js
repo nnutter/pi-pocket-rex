@@ -21,14 +21,15 @@ const KEYBOARD = "M3 14h18M3 10h18M6 18h12M6 6h12";
 const STACK = "M12 3.25 20.5 7.75 12 12.25 3.5 7.75Zm0 8.2 6.2 3.3M3.5 12l8.5 4.5 8.5-4.5M3.5 16.25l8.5 4.5 8.5-4.5";
 
 /**
- * The row above a phone's keyboard, in the order that a shell and an editor reach for it: the keys that a soft keyboard
- * has not got, then the arrows, then the characters that are a second page away on it. `[label, key, character?]`.
+ * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
+ * Escape, Tab, sticky modifiers (combinable), navigation arrows, paging, and shell symbols.
+ * `[label, key, character?]`.
  */
 const KEYS = [
     ["Esc", "Escape"],
     ["Tab", "Tab"],
-    ["⇧", "Shift"],
     ["⌥", "Alt"],
+    ["⇧", "Shift"],
     ["←", "ArrowLeft"],
     ["↓", "ArrowDown"],
     ["↑", "ArrowUp"],
@@ -42,6 +43,9 @@ const KEYS = [
     ["~", "Backquote", "~"],
     ["-", "Minus", "-"],
     ["_", "Minus", "_"],
+    ["`", "Backquote", "`"],
+    ["{", "BracketLeft", "{"],
+    ["}", "BracketRight", "}"],
     ["*", "Digit8", "*"],
 ];
 
@@ -366,23 +370,55 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
         putRowAway();
     };
 
-    return html`<div class="gt-page" ref=${root}>
+    const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+    const [showTouchBar, setShowTouchBar] = useState(false);
+    const showAccessory = keyboard || showTouchBar;
+    const pasteClip = once(() => void view()?.pasteFromClipboard());
+
+    const statusClass = state.connecting
+        ? "is-connecting"
+        : state.alive === false
+          ? "is-ended"
+          : "is-alive";
+
+    return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
         <div class="gt-bar">
-            ${state.flash ? html`<span class="gt-flash small muted">${state.flash}</span>` : null}
             <div class="gt-actions">
                 ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
-                ${button(icon(SPLIT), "New pane", newPane, "gt-pane")}
-                ${button(icon(SESSION_ICON), "Another session", onChoose, "gt-sessions")}
+                ${button(icon(SPLIT), "New pane", newPane, "gt-pane-new")}
             </div>
-            ${state.session
-                ? html`<span class="gt-where muted small" title=${[state.host, state.session].filter(Boolean).join(" · ")}>
-                      ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host &&
-                      state.session
-                          ? " · "
-                          : ""}${state.session}
-                  </span>`
-                : null}
+            <button
+                class="gt-where-btn"
+                title=${[state.host, state.session].filter(Boolean).join(" · ") || "Switch session"}
+                onClick=${onChoose}
+            >
+                <span class="gt-status-dot ${statusClass}" aria-hidden="true"></span>
+                <span class="gt-where-text">
+                    ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host &&
+                    state.session
+                        ? " · "
+                        : ""}${state.session || (state.connecting ? "Connecting…" : "Terminal")}
+                </span>
+                <span class="gt-where-caret" aria-hidden="true">▾</span>
+            </button>
+            ${state.flash ? html`<span class="gt-flash small muted">${state.flash}</span>` : null}
             <div class="gt-actions">
+                ${isTouch
+                    ? button(
+                          html`<${pocket.Icon} path=${KEYBOARD} size=${16} />`,
+                          showAccessory ? "Hide key bar" : "Show key bar",
+                          () => {
+                              if (keyboard) {
+                                  view()?.blur();
+                                  putRowAway();
+                                  setShowTouchBar(false);
+                              } else {
+                                  setShowTouchBar((prev) => !prev);
+                              }
+                          },
+                          `gt-kb-toggle ${showAccessory ? "is-active" : ""}`,
+                      )
+                    : null}
                 ${other
                     ? button(
                           icon(FRAME, surface === "panel" ? PAGE : PANEL),
@@ -424,8 +460,8 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 : null}
             ${state.notice ? html`<div class="gt-note muted small">${state.notice}</div>` : null}
         </div>
-        ${keyboard
-            ? html`<div class="gt-keys">
+        ${showAccessory
+            ? html`<div class="gt-keys" role="toolbar" aria-label="Terminal keys">
                   <button
                       class="gt-key gt-round ${armed.ctrl ? "gt-key-on" : ""}"
                       aria-pressed=${armed.ctrl ? "true" : "false"}
@@ -436,11 +472,20 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                       ⌃
                   </button>
                   <div class="gt-keyrow">
+                      <button
+                          class="gt-key gt-key-paste"
+                          title="Paste from clipboard"
+                          onPointerDown=${pasteClip}
+                          onClick=${pasteClip}
+                      >
+                          Paste
+                      </button>
                       ${KEYS.map(([label, key, text]) => {
                           const run = key === "Shift" || key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
 
                           return html`<button
                                   class="gt-key ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
+                                  aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
                                   title=${label}
                                   onPointerDown=${run}
                                   onClick=${run}
@@ -452,8 +497,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                   <button
                       class="gt-key gt-round"
                       title="Put the keyboard away"
-                      onPointerDown=${away}
-                      onClick=${away}
+                      onPointerDown=${(event) => {
+                          setShowTouchBar(false);
+                          away(event);
+                      }}
+                      onClick=${(event) => {
+                          setShowTouchBar(false);
+                          away(event);
+                      }}
                   >
                       <${pocket.Icon} path=${KEYBOARD} size=${18} />
                   </button>
