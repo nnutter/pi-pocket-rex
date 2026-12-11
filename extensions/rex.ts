@@ -1094,27 +1094,36 @@ export default function createRex(host: Host | null, web: Web) {
         client: RexClient,
         hostKey: string,
         sessionId: string,
-    ): Promise<Array<{ id: string; label: string; block: string }>> {
+    ): Promise<Array<{ id: string; label: string; block: string; panes: Array<{ block: string; label: string }> }>> {
         try {
             await client.call("session.attach", { session_id: sessionId });
 
             const windows = (await view(client, sessionId)).windows ?? [];
-            const listed: Array<{ id: string; label: string; block: string }> = [];
+            const listed: Array<{ id: string; label: string; block: string; panes: Array<{ block: string; label: string }> }> = [];
 
             for (const window of windows) {
                 const panes = terminalPanes(window);
+                const windowLabel = (window.label ?? "").trim();
 
                 if (panes.length === 0) {
-                    listed.push({ id: window.window_id, label: (window.label ?? "").trim(), block: "" });
+                    listed.push({ id: window.window_id, label: windowLabel, block: "", panes: [] });
                     continue;
                 }
+
+                const paneRows: Array<{ block: string; label: string }> = [];
 
                 for (const pane of panes) {
                     const block = pane.block_id ?? "";
                     const label = await paneTitleOf(client, hostKey, sessionId, window, pane);
-
-                    listed.push({ id: window.window_id, label, block });
+                    paneRows.push({ block, label });
                 }
+
+                listed.push({
+                    id: window.window_id,
+                    label: windowLabel || paneRows[0]!.label,
+                    block: paneRows[0]!.block,
+                    panes: paneRows,
+                });
             }
 
             if (!held(hostKey, sessionId)) await stepOut(client, sessionId);
@@ -2119,14 +2128,47 @@ export default function createRex(host: Host | null, web: Web) {
         return { ok: true, label, endpoint };
     }, OWNER_ONLY);
 
-    // A shell in the one session, on the machine that the page named: the row that Rex's own picker has at the bottom.
+    // Creates either a brand-new Rex session (`newSession: true`) or a new shell window in the Pi Pocket session.
     web.route("POST", "sessions", async (request) => {
         const named = String(request.body.host ?? "");
         const host = named === "" ? await ownHost() : await hostOf(named);
         const label = String(request.body.label ?? "").trim();
         const cwd = String(request.body.cwd ?? "") || homedir();
+        const newSession = request.body.newSession === true;
 
         const client = await online(host);
+
+        if (newSession) {
+            const made = await client.call<{
+                session_id?: string;
+                initial_windows?: Array<{ window_id?: string; block_ids?: string[] | null }>;
+            }>("session.create", {
+                ...(label !== "" ? { label } : {}),
+                initial_windows: [
+                    {
+                        layout: { block: { flavor: `${TERMINAL_CREATOR}.shell`, options: { cwd } } },
+                    },
+                ],
+            });
+
+            const sessionId = made.session_id ?? "";
+            const firstWin = made.initial_windows?.[0];
+            let windowId = firstWin?.window_id ?? "";
+            let blockId = firstWin?.block_ids?.[0] ?? "";
+
+            if (sessionId === "") throw web.error(502, "Rex created no session.");
+
+            // Some Rex servers or fakes omit `initial_windows` from `session.create`; fall back to creating a window.
+            if (blockId === "") {
+                await client.call("session.attach", { session_id: sessionId });
+                const shell = await newShell(client, host.key, sessionId, label === "" ? "shell" : label, cwd, new Set());
+                windowId = shell.windowId;
+                blockId = shell.blockId;
+            }
+
+            return { host: host.key, session: sessionId, window: windowId, block: blockId, label };
+        }
+
         const sessionId = await pocketSession(host);
 
         // A session that this page is not a viewer of will not own a block for it.

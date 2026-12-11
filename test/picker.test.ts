@@ -80,11 +80,25 @@ describe("the filter", () => {
         expect(kept[0]!.online).toBe(false);
     });
 
-    test("keeps the session that holds a window with the text", () => {
+    test("keeps the session that holds a window or nested pane with the text", () => {
         const kept = filtered(hosts, "build");
 
         expect(kept).toHaveLength(1);
         expect(kept[0]!.sessions.map((session: { label: string }) => session.label)).toEqual(["calm-pine"]);
+
+        const withPanes = [
+            {
+                ...work,
+                sessions: [
+                    {
+                        id: "session:1",
+                        label: "calm-pine",
+                        windows: [{ id: "window:1", label: "dev", block: "b1", panes: [{ block: "b1", label: "crush ~/Desktop" }] }],
+                    },
+                ],
+            },
+        ];
+        expect(filtered(withPanes, "crush")).toHaveLength(1);
     });
 
     test("keeps nothing when nothing holds the text", () => {

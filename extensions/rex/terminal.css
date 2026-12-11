@@ -1000,6 +1000,51 @@
     white-space: nowrap;
 }
 
+.gt-window-count {
+    margin-left: auto;
+    flex: none;
+    font-size: 0.72rem;
+    color: var(--muted);
+}
+
+/* Panes nested under a window in the session > window > pane switcher hierarchy. */
+.gt-pane-rows {
+    margin: 0 0 0.15rem;
+    padding: 0 0 0 1.4rem;
+    list-style: none;
+}
+
+.gt-pane-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.86em;
+    text-align: left;
+    cursor: pointer;
+}
+
+.gt-pane-row:hover,
+.gt-pane-row:focus-visible {
+    background: var(--card);
+    border-color: var(--line);
+    color: var(--text);
+}
+
+.gt-pane-row.is-picked {
+    background: color-mix(in srgb, var(--accent) 16%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    color: var(--text);
+    font-weight: 600;
+}
+
 /* The row that starts a session, at the foot of the list: apart from the sessions above it, as Rex's picker has it. */
 .gt-picker-foot {
     flex: none;
