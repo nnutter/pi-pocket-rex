@@ -163,7 +163,7 @@ interface Made {
 /** What this module made, by the endpoint of the machine that holds each one. */
 type Ledger = Map<string, Made>;
 
-export default function createRex(_host: Host | null, web: Web) {
+export default function createRex(host: Host | null, web: Web) {
     const terminals = new Map<string, Terminal>();
 
     /**
@@ -1230,8 +1230,17 @@ export default function createRex(_host: Host | null, web: Web) {
         return undefined;
     }
 
-    /** What a Rex server says happened, as far as a terminal cares: its program exiting. */
-    function hear(host: RexHost, event: { type: string; payload?: unknown }): void {
+    /** What a Rex server says happened, as far as a terminal cares: program exit or ui.input prompts. */
+    function hear(hostEntry: RexHost, event: { type: string; payload?: unknown }): void {
+        if (event.type === "ui.input" || event.type === "ui_input") {
+            const payload = event.payload as { prompt?: string; message?: string } | undefined;
+            const prompt = payload?.prompt ?? payload?.message ?? "Rex needs input";
+            if (typeof host?.notice === "function") host.notice("warning", `${hostEntry.label}: ${prompt}`);
+            web.send("notice", { id: "", kind: "ui.input", message: `${hostEntry.label}: ${prompt}` });
+
+            return;
+        }
+
         if (event.type !== "session_event") return;
 
         const envelope = event.payload as { session_id?: string; event?: { type?: string; payload?: unknown } } | undefined;
@@ -1240,7 +1249,7 @@ export default function createRex(_host: Host | null, web: Web) {
         if (inner?.type !== "block_event") return;
 
         const said = inner.payload as { block_id?: string; name?: string; payload?: { exit_code?: number } } | undefined;
-        const terminal = terminalOf(host.key, envelope?.session_id ?? "", said?.block_id ?? "");
+        const terminal = terminalOf(hostEntry.key, envelope?.session_id ?? "", said?.block_id ?? "");
 
         if (terminal === undefined) return;
 
@@ -1372,6 +1381,43 @@ export default function createRex(_host: Host | null, web: Web) {
         }
     }
 
+    /** Detects Rex OSC 7501 status updates (blocked, error, done) and forwards them into Pi Pocket notices. */
+    function scanOsc7501(terminal: Terminal, chunk: Uint8Array): void {
+        let hasOsc = false;
+
+        for (let i = 0; i < chunk.length - 1; i++) {
+            if (chunk[i] === 0x1b && chunk[i + 1] === 0x5d) {
+                hasOsc = true;
+                break;
+            }
+        }
+
+        if (!hasOsc) return;
+
+        const text = Buffer.from(chunk).toString("utf8");
+        const matches = text.matchAll(/\u001b\]7501;([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
+
+        for (const match of matches) {
+            const raw = (match[1] ?? "").trim();
+            if (raw === "") continue;
+
+            const parsed = parseOsc7501(raw);
+            if (parsed === null) continue;
+
+            const { status, detail } = parsed;
+            const label = displayTitle(terminal) || terminal.windowLabel || "Rex terminal";
+            const summaryText = detail !== "" ? `${label}: ${detail}` : `${label}: ${status}`;
+
+            web.send("status", { id: terminal.id, block: terminal.blockId, status, message: summaryText });
+
+            if (status === "blocked" || status === "error" || status === "done") {
+                const level = status === "error" ? "error" : status === "blocked" ? "warning" : "info";
+                const conv = terminal.conversation > 0 ? terminal.conversation : undefined;
+                if (typeof host?.notice === "function") host.notice(level, summaryText, conv);
+            }
+        }
+    }
+
     /** Types text into the block: the same call for a key's text, a paste, and the terminal's own answers. */
     async function type(terminal: Terminal, data: string): Promise<void> {
         if (data === "") return;
@@ -1389,6 +1435,7 @@ export default function createRex(_host: Host | null, web: Web) {
 
         if (rest !== null && rest.length > 0) {
             scanTitle(terminal, rest);
+            scanOsc7501(terminal, rest);
             appendReplay(terminal, rest);
             queueData(terminal, rest);
         }
@@ -1915,7 +1962,7 @@ export default function createRex(_host: Host | null, web: Web) {
     }
 
     // Pi Pocket sends this after the archive is stored. An older server sends none, and the routes' own check covers it.
-    const stop = _host?.on?.("session.archived", ({ conversationId, archived }) => {
+    const stop = host?.on?.("session.archived", ({ conversationId, archived }) => {
         if (archived) void close(conversationId);
     });
 
@@ -2294,6 +2341,69 @@ export default function createRex(_host: Host | null, web: Web) {
         return { ok: true };
     }, OWNER_ONLY);
 
+    if (typeof web.command === "function") {
+        web.command("rex", {
+            description: "Inspect or interact with Rex sessions and terminals (list, read, send)",
+            args: "[list | read | send <text>]",
+            scope: "global",
+            async handler(args, ctx) {
+                const trimmed = args.trim();
+                const [sub = "list"] = trimmed === "" ? ["list"] : trimmed.split(/\s+/);
+                const arg = trimmed.slice(sub.length).trim();
+
+                if (sub === "list") {
+                    const listed = await Promise.all((await hostList()).map((h) => describe(h)));
+                    const lines: string[] = [];
+
+                    for (const h of listed) {
+                        const err = "error" in h && typeof h.error === "string" ? h.error : "offline";
+                        lines.push(`${h.label} (${h.online ? `${h.sessions.length} sessions` : err})`);
+
+                        for (const s of h.sessions) {
+                            lines.push(`  - ${s.label} [${s.id}]`);
+                            for (const w of s.windows ?? []) lines.push(`      • ${w.label || w.id} (${w.block || "no terminal"})`);
+                        }
+                    }
+
+                    return { type: "card", output: lines.length > 0 ? lines.join("\n") : "No Rex servers reachable." };
+                }
+
+                const active = [...terminals.values()].find((t) => t.alive && t.conversation === ctx.conversationId) ??
+                    [...terminals.values()].find((t) => t.alive);
+
+                if (sub === "read") {
+                    if (active === undefined) {
+                        return { type: "toast", level: "info", message: "No active Rex terminal to read." };
+                    }
+
+                    const formatted = await active.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
+                        session_id: active.sessionId,
+                        block_id: active.blockId,
+                        args: { format: "plain", max_bytes: 32_000 },
+                    });
+
+                    return { type: "card", output: (formatted.content ?? "").trim() || "(empty screen)" };
+                }
+
+                if (sub === "send") {
+                    if (active === undefined) {
+                        return { type: "toast", level: "info", message: "No active Rex terminal to send to." };
+                    }
+
+                    if (arg === "") {
+                        return { type: "toast", level: "warning", message: "Usage: /rex send <command>" };
+                    }
+
+                    await type(active, `${arg}\r`);
+
+                    return { type: "toast", level: "info", message: `Sent to ${displayTitle(active) || active.windowLabel}` };
+                }
+
+                return { type: "toast", level: "warning", message: `Unknown /rex subcommand: ${sub} (try list, read, send)` };
+            },
+        });
+    }
+
     web.client("rex", OWNER_ONLY);
 
     web.onDispose(() => {
@@ -2383,6 +2493,43 @@ function unshiftedOf(name: string): number {
     const digit = /^digit_(\d)$/.exec(name);
 
     return digit === null ? 0 : digit[1]!.charCodeAt(0);
+}
+
+/** Parses an OSC 7501 payload (`status=blocked;msg=...`, `done`, or JSON) into a normalized status + detail. */
+export function parseOsc7501(raw: string): { status: string; detail: string } | null {
+    const trimmed = raw.trim();
+    if (trimmed === "") return null;
+
+    if (trimmed.startsWith("{")) {
+        try {
+            const obj = JSON.parse(trimmed) as { status?: string; state?: string; message?: string; detail?: string };
+            const status = String(obj.status ?? obj.state ?? "").toLowerCase();
+            if (status === "") return null;
+
+            return { status, detail: String(obj.message ?? obj.detail ?? "") };
+        } catch {
+            return null;
+        }
+    }
+
+    const parts = trimmed.split(";").map((each) => each.trim()).filter(Boolean);
+    let status = "";
+    let detail = "";
+
+    for (const part of parts) {
+        const eq = part.indexOf("=");
+        if (eq < 0) {
+            if (status === "") status = part.toLowerCase();
+            else if (detail === "") detail = part;
+        } else {
+            const key = part.slice(0, eq).trim().toLowerCase();
+            const val = part.slice(eq + 1).trim();
+            if (key === "status" || key === "state") status = val.toLowerCase();
+            else if (key === "message" || key === "msg" || key === "detail") detail = val;
+        }
+    }
+
+    return status === "" ? null : { status, detail };
 }
 
 /** A keydown, as the key event that a Rex terminal takes. */

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import createRex, { rexKeyName, rexKeyOf } from "../extensions/rex.ts";
+import createRex, { parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
 import { fakeRex, type FakeRex, type FakeWindow } from "./fake-rex.ts";
 import { RexCallError } from "../extensions/_rex-client.ts";
 import { decodeBase64, fakeWeb, type DataEvent, type FakeWeb, type SnapshotData } from "./fake-web.ts";
@@ -1667,5 +1667,39 @@ describe("access control", () => {
 
         expect(closed.ok).toBe(true);
         expect(methods(server)).toContain("block.close");
+    });
+
+    test("forwards OSC 7501 blocked/error/done status into Pi Pocket notices and /rex command works", async () => {
+        expect(parseOsc7501("status=blocked;msg=Needs password")).toEqual({ status: "blocked", detail: "Needs password" });
+        expect(parseOsc7501('{"status":"done","message":"Build finished"}')).toEqual({ status: "done", detail: "Build finished" });
+
+        const server = serve({ screen: "hello from rex" });
+        const fake = module(server);
+        await open(fake, server);
+
+        server.push(new TextEncoder().encode('\u001b_rex1;7;{"type":"resize"}\u001b\\'));
+        server.push(new TextEncoder().encode("\u001b]7501;status=blocked;msg=Waiting for sudo\u0007"));
+
+        await fake.waitFor("status", (each: { status?: string }) => each.status === "blocked");
+        expect(fake.notices.some((n) => n.level === "warning" && n.message.includes("Waiting for sudo"))).toBe(true);
+
+        const rexCmd = fake.commands.get("rex");
+        expect(rexCmd?.scope).toBe("global");
+
+        const listed = (await rexCmd?.handler("list", { conversationId: 7 })) as { type: string; output: string };
+        expect(listed.type).toBe("card");
+        expect(listed.output).toContain("Pi Pocket");
+
+        const read = (await rexCmd?.handler("read", { conversationId: 7 })) as { type: string; output: string };
+        expect(read.type).toBe("card");
+        expect(read.output).toContain("hello from rex");
+
+        server.requests.length = 0;
+        const sent = (await rexCmd?.handler("send echo hi", { conversationId: 7 })) as { type: string };
+        expect(sent.type).toBe("toast");
+        expect(server.requests.at(-1)).toMatchObject({
+            method: "com.superlogical.terminal.write",
+            payload: { args: { data: "echo hi\r" } },
+        });
     });
 });

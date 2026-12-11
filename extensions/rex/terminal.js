@@ -358,7 +358,7 @@ export class TerminalView {
                     if (endedQuietly({ exitCode: code, signal })) setTimeout(() => this.#onClose?.(), 250);
                 }),
                 this.#pocket.on("notice", ({ id, kind, message }) => {
-                    if (id !== this.#id) return;
+                    if (id !== "" && id !== this.#id) return;
 
                     if (kind === "bell") {
                         this.bell();
@@ -367,6 +367,12 @@ export class TerminalView {
                     }
 
                     this.#publish({ notice: message });
+                }),
+                this.#pocket.on("status", ({ id, status, message }) => {
+                    if (id !== this.#id) return;
+                    if (status === "blocked" || status === "error" || status === "done") {
+                        this.#flash(message || status);
+                    }
                 }),
             );
         }

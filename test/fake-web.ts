@@ -33,7 +33,10 @@ export interface FakeWeb {
      */
     host: {
         on(event: string, listener: (data: never) => unknown): () => void;
+        notice(level: string, message: string, conversationId?: number): void;
     };
+    notices: Array<{ level: string; message: string; conversationId?: number }>;
+    commands: Map<string, { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }>;
     /** Sends an app event to the module, as Pi Pocket does after the change is stored. */
     emit(event: string, data: unknown): void;
     /** The sessions that `sessions()` gives the module: a test changes it as the app would. */
@@ -61,6 +64,8 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     const clients: string[] = [];
     const clientAccess = new Map<string, string | undefined>();
     const settings: unknown[] = [];
+    const notices: Array<{ level: string; message: string; conversationId?: number }> = [];
+    const commands = new Map<string, { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }>();
     const dispose: Array<() => unknown> = [];
     const state: { disposed: boolean } = { disposed: false };
     const sessions: Session[] = [...(options.sessions ?? [])];
@@ -85,6 +90,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
         client(entry: string, clientOptions?: { access?: string }) {
             clients.push(entry);
             clientAccess.set(entry, clientOptions?.access);
+        },
+        command(name: string, spec: { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }) {
+            commands.set(name, spec);
         },
         settings(fields: unknown[]) {
             settings.push(...fields);
@@ -168,6 +176,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
 
             return () => set.delete(listener);
         },
+        notice(level: string, message: string, conversationId?: number) {
+            notices.push({ level, message, conversationId });
+        },
     };
 
     function emit(event: string, data: unknown): void {
@@ -177,6 +188,8 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     return {
         web,
         host,
+        notices,
+        commands,
         emit,
         sessions,
         sent,
