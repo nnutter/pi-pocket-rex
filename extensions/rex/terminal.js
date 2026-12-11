@@ -431,6 +431,9 @@ export class TerminalView {
             notice: null,
         });
 
+        // Fit to the current container dimensions before writing the snapshot so xterm does not
+        // reflow or shift cursor rows on the next animation frame.
+        this.#el?.fit(false);
         this.#el?.resetAndWriteBase64(answer.snapshot?.data ?? "");
 
         const stashed = this.#stashed.get(this.#id);
@@ -458,7 +461,10 @@ export class TerminalView {
             if (this.#destroyed || answer.terminal?.id !== this.#id) return;
 
             this.#seq = answer.snapshot?.seq ?? this.#seq;
-            this.#el?.resetAndWriteBase64(answer.snapshot?.data ?? "");
+            // Fit to the current container dimensions before writing the snapshot so xterm does not
+        // reflow or shift cursor rows on the next animation frame.
+        this.#el?.fit(false);
+        this.#el?.resetAndWriteBase64(answer.snapshot?.data ?? "");
         } catch {
             // Keep showing what we have if offline; next visibility change will retry.
         } finally {

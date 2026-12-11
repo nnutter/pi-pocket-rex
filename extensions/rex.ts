@@ -1476,10 +1476,11 @@ export default function createRex(host: Host | null, web: Web) {
         const painted = await terminal.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
             session_id: terminal.sessionId,
             block_id: terminal.blockId,
-            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: MAX_REPLAY_BYTES },
+            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: 900_000 },
         });
 
-        const seed = Buffer.from(painted.content ?? "", "utf8");
+        const normalized = normalizeVtSnapshot(painted.content ?? "", terminal.rows);
+        const seed = Buffer.from(normalized, "utf8");
         terminal.replay = seed.length > 0 ? [seed] : [];
         terminal.replayBytes = seed.length;
     }
@@ -2141,7 +2142,7 @@ export default function createRex(host: Host | null, web: Web) {
             if (existing.cols !== cols || existing.rows !== rows) {
                 existing.cols = cols;
                 existing.rows = rows;
-                void existing.client
+                await existing.client
                     .call(`${TERMINAL_CREATOR}.resize`, {
                         session_id: existing.sessionId,
                         block_id: existing.blockId,
@@ -2500,6 +2501,50 @@ function unshiftedOf(name: string): number {
     const digit = /^digit_(\d)$/.exec(name);
 
     return digit === null ? 0 : digit[1]!.charCodeAt(0);
+}
+
+/**
+ * Normalizes VT output from `com.superlogical.terminal.format` so cursor placement stays aligned
+ * even when Rex's viewport has more rows than the browser's `xterm.js` viewport.
+ *
+ * Rex's VT formatter pads the viewport with trailing empty `\r\n` lines up to Rex's row count and
+ * appends an absolute `CSI <row>;<col>H` cursor position at the end. Writing those trailing empty
+ * lines into a shorter browser viewport scrolls the prompt into scrollback and strands the cursor
+ * rows below it. Stripping trailing empty rows and positioning the cursor relative to the last
+ * content line keeps the cursor on the exact line across any viewport height.
+ */
+export function normalizeVtSnapshot(content: string, targetRows = 0): string {
+    const cup = /\u001b\[(\d+);(\d+)H$/.exec(content);
+
+    if (cup === null) return content;
+
+    const cupRow = Number(cup[1]);
+    const cupCol = Number(cup[2]);
+    const body = content.slice(0, cup.index);
+    const lines = body.split("\r\n");
+
+    let trailingEmpty = 0;
+
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const plain = lines[i]!.replace(/\u001b\[0?m/g, "");
+        if (plain === "") trailingEmpty++;
+        else break;
+    }
+
+    if (trailingEmpty === 0) return content;
+
+    const nonEmptyCount = lines.length - trailingEmpty;
+
+    if (nonEmptyCount === 0) {
+        return `\u001b[${cupRow};${cupCol}H`;
+    }
+
+    const keepCount = cupRow > nonEmptyCount && cupRow <= lines.length ? cupRow : nonEmptyCount;
+    const trimmed = lines.slice(0, keepCount);
+    const up = targetRows > 0 && lines.length <= targetRows && cupRow < keepCount ? keepCount - cupRow : 0;
+    const move = `${up > 0 ? `\u001b[${up}A` : ""}\u001b[${cupCol}G`;
+
+    return `${trimmed.join("\r\n")}${move}`;
 }
 
 /** Parses an OSC 7501 payload (`status=blocked;msg=...`, `done`, or JSON) into a normalized status + detail. */

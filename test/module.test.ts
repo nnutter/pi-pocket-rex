@@ -7,7 +7,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import createRex, { parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
+import createRex, { normalizeVtSnapshot, parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
 import { fakeRex, type FakeRex, type FakeWindow } from "./fake-rex.ts";
 import { RexCallError } from "../extensions/_rex-client.ts";
 import { decodeBase64, fakeWeb, type DataEvent, type FakeWeb, type SnapshotData } from "./fake-web.ts";
@@ -1705,5 +1705,25 @@ describe("access control", () => {
             method: "com.superlogical.terminal.write",
             payload: { args: { data: "echo hi\r" } },
         });
+    });
+
+    test("normalizes trailing empty rows in VT snapshots so the cursor stays on the prompt", () => {
+        // Fresh prompt on row 1 in a 63-row Rex viewport rendered into a shorter 40-row browser viewport.
+        const fresh = `prompt > ${"\r\n".repeat(62)}\u001b[1;10H`;
+        expect(normalizeVtSnapshot(fresh, 40)).toBe("prompt > \u001b[10G");
+
+        // Scrollback + cleared screen: prompt on line 101 followed by 62 blank rows and CUP row 1.
+        const cleared = `${Array.from({ length: 100 }, (_, i) => `old ${i}`).join("\r\n")}\r\nprompt > ${"\r\n".repeat(62)}\u001b[1;10H`;
+        const normCleared = normalizeVtSnapshot(cleared, 40);
+        expect(normCleared.endsWith("prompt > \u001b[10G")).toBe(true);
+        expect(normCleared.split("\r\n").length).toBe(101);
+
+        // Multi-line content where cursor is 1 row above the bottom line within targetRows.
+        const multi = `line 1\r\nline 2\r\nstatus${"\r\n".repeat(20)}\u001b[2;7H`;
+        expect(normalizeVtSnapshot(multi, 24)).toBe("line 1\r\nline 2\r\nstatus\u001b[1A\u001b[7G");
+
+        // No trailing empty rows: pass through unchanged.
+        const full = "row 1\r\nrow 2\u001b[2;6H";
+        expect(normalizeVtSnapshot(full, 24)).toBe(full);
     });
 });
