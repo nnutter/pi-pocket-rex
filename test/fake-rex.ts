@@ -21,6 +21,8 @@ export interface FakeWindow {
     window_id: string;
     label: string;
     blocks: FakeBlock[];
+    /** The block that has the focus, which `session.view` reports. A test sets it to a pane that is not the first. */
+    focused_block_id?: string;
 }
 
 export interface FakeHost {
@@ -297,6 +299,30 @@ export function fakeRex(options: FakeRexOptions = {}): FakeRex {
                         : opened.map((each) => ({ window_id: each.window_id, block_ids: each.blocks.map((block) => block.block_id), revision: 1 })),
             };
         }
+        if (method === "session.new_split") {
+            const asked = payload as {
+                session_id?: string;
+                anchor_id?: string;
+                direction?: string;
+                side?: string;
+                layout?: { block?: { flavor?: string; label?: string; options?: { cwd?: string } } };
+                focus?: boolean;
+            };
+            const sessionId = attachedTo(payload);
+            const kept = windows.get(sessionId) ?? [];
+            const window = kept.find((each) => each.blocks.some((block) => block.block_id === asked.anchor_id));
+
+            if (window === undefined) throw new RexCallError("block_not_found", `No block ${asked.anchor_id}`, 404);
+
+            const opened = newBlock("com.superlogical.terminal", asked.layout?.block?.label ?? "");
+            const at = window.blocks.findIndex((block) => block.block_id === asked.anchor_id);
+
+            window.blocks.splice(at + 1, 0, opened);
+
+            if (asked.focus === true) window.focused_block_id = opened.block_id;
+
+            return { block_ids: [opened.block_id], revision: 1 };
+        }
         if (method === "session.new_window") {
             const asked = payload as {
                 session_id?: string;
@@ -353,7 +379,10 @@ export function fakeRex(options: FakeRexOptions = {}): FakeRex {
                 windows: kept.map((each) => ({
                     window_id: each.window_id,
                     label: each.label,
-                    focused_block_id: each.blocks[0]?.block_id ?? "",
+                    focused_block_id:
+                        each.focused_block_id !== undefined && each.blocks.some((block) => block.block_id === each.focused_block_id)
+                            ? each.focused_block_id
+                            : (each.blocks[0]?.block_id ?? ""),
                     layers: [
                         {
                             blocks: each.blocks.map((block) => ({
