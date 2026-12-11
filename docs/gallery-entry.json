@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "00475ab93c31c3664bb9880b267e5896a5e261c2",
+        "commit": "1e3f05178db5faeaeedb424892a3d30638874e8a",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "c6a3352bf726449de8e5ed482d15a8b60191bcae0e28b4c50c64062fd4921292",
-            "size": 115133
+            "sha256": "8dfc3d2c8a607b58b492743849a6139461d93778b4529fe8df61b555ad9a61df",
+            "size": 117158
         },
         {
             "name": "_rex-client.ts",
@@ -49,13 +49,13 @@
         },
         {
             "name": "rex/picker.js",
-            "sha256": "e2d85d1c6994f0025a29f7974819337fc3fe1bb3c7a42624a18a288396d332c6",
-            "size": 24310
+            "sha256": "14179b469df1a131b72b6d8eba0c04286f0cb9fdf78e73870d14f80af429d02f",
+            "size": 31105
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "c1f94a76ae39837b094d8671263320832404a38eb6e702e89a87467a514ed50a",
-            "size": 28557
+            "sha256": "d9cd03199aab2b0ba8b47ee367eeac5ab1aa875c5ad2edd97cd7c3dddf6eb3a9",
+            "size": 29559
         },
         {
             "name": "rex/xterm.js",
@@ -101,6 +101,7 @@
             "GET terminals",
             "POST machines",
             "POST sessions",
+            "POST rename",
             "POST terminals",
             "GET terminals/:id",
             "GET terminals/:id/panes",

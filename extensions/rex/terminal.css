@@ -1045,6 +1045,60 @@
     font-weight: 600;
 }
 
+.gt-row-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+.gt-row-wrap > .gt-session,
+.gt-row-wrap > .gt-window,
+.gt-row-wrap > .gt-pane-row {
+    flex: 1 1 auto;
+    width: auto;
+}
+
+.gt-edit-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.65rem;
+    height: 1.65rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 0.35rem;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    opacity: 0.65;
+}
+
+.gt-edit-btn:hover,
+.gt-edit-btn:focus-visible,
+.gt-edit-btn:active {
+    opacity: 1;
+    color: var(--text);
+    background: var(--card);
+    border-color: var(--line);
+}
+
+.gt-rename-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: 0.45rem;
+    background: var(--card);
+}
+
+.gt-rename-input {
+    padding: 0.2rem 0.35rem;
+    font-size: 0.88rem;
+}
+
 /* The row that starts a session, at the foot of the list: apart from the sessions above it, as Rex's picker has it. */
 .gt-picker-foot {
     flex: none;

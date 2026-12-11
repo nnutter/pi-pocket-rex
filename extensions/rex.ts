@@ -2180,6 +2180,47 @@ export default function createRex(host: Host | null, web: Web) {
         return { host: host.key, session: sessionId, window: shell.windowId, block: shell.blockId, label: shell.windowLabel };
     }, OWNER_ONLY);
 
+    // Renames a Rex session, window, or pane (block).
+    web.route("POST", "rename", async (request) => {
+        const named = String(request.body.host ?? "");
+        const host = named === "" ? await ownHost() : await hostOf(named);
+        const kind = String(request.body.kind ?? "").trim();
+        const sessionId = String(request.body.session ?? "").trim();
+        const windowId = String(request.body.window ?? "").trim();
+        const blockId = String(request.body.block ?? "").trim();
+        const label = String(request.body.label ?? "").trim().slice(0, 128);
+
+        if (sessionId === "") throw web.error(400, "Missing session id.");
+
+        const client = await online(host);
+        await client.call("session.attach", { session_id: sessionId });
+
+        try {
+            if (kind === "session") {
+                await client.call("session.set_label", { session_id: sessionId, label });
+            } else if (kind === "window") {
+                if (windowId === "") throw web.error(400, "Missing window id.");
+                await client.call("session.set_window_label", { session_id: sessionId, window_id: windowId, label });
+
+                for (const terminal of terminals.values()) {
+                    if (terminal.hostKey === host.key && terminal.sessionId === sessionId && terminal.windowId === windowId) {
+                        terminal.windowLabel = label || terminal.windowLabel;
+                    }
+                }
+            } else if (kind === "pane") {
+                if (blockId === "") throw web.error(400, "Missing pane block id.");
+                await client.call("session.set_block_label", { session_id: sessionId, block_id: blockId, label });
+                shellTitles.delete(blockId);
+            } else {
+                throw web.error(400, `Unknown rename kind: ${kind}`);
+            }
+        } finally {
+            if (!held(host.key, sessionId)) await stepOut(client, sessionId);
+        }
+
+        return { ok: true, kind, label };
+    }, OWNER_ONLY);
+
     web.route("POST", "terminals", async (request) => {
         closeArchived(request.sessions());
 

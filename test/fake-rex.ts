@@ -268,6 +268,11 @@ export function fakeRex(options: FakeRexOptions = {}): FakeRex {
 
             return { block_id: asked.block_id, revision: 1 };
         }
+        if (method === "session.set_label" || method === "session.set_window_label" || method === "session.set_block_label") {
+            attachedTo(payload);
+
+            return {};
+        }
         if (method === "session.destroy") {
             const sessionId = attachedTo(payload);
 

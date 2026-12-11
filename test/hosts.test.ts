@@ -274,6 +274,42 @@ test("creates a brand-new Rex session when newSession is true", async () => {
     expect(local.requests.some((r) => r.method === "session.create")).toBe(true);
 });
 
+test("renames a session, window, or pane via POST /rename", async () => {
+    const local = serve({ sessions: [{ session_id: "session:1", label: "Pi Pocket" }] });
+    const fake = module({ local: local.url });
+
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "session", session: "session:1", label: "work" },
+    });
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "window", session: "session:1", window: "window:1", label: "editor" },
+    });
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "pane", session: "session:1", block: "block:1", label: "logs" },
+    });
+
+    expect(local.requests.find((r) => r.method === "session.set_label")?.payload).toEqual({
+        session_id: "session:1",
+        label: "work",
+    });
+    expect(local.requests.find((r) => r.method === "session.set_window_label")?.payload).toEqual({
+        session_id: "session:1",
+        window_id: "window:1",
+        label: "editor",
+    });
+    expect(local.requests.find((r) => r.method === "session.set_block_label")?.payload).toEqual({
+        session_id: "session:1",
+        block_id: "block:1",
+        label: "logs",
+    });
+});
+
 test("adds the hosts that the settings name, with the label before the equals sign", async () => {
     const work = serve({ sessions: [{ session_id: "session:2", label: "calm-pine" }] });
     const local = serve();

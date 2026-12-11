@@ -113,8 +113,49 @@ function stateOf(host) {
     return count === 1 ? "1 session" : `${count} sessions`;
 }
 
-const Machine = ({ pocket, host, onOpen, here, openSession, openWindow }) => {
+/** Pencil icon for inline rename of a session, window, or pane. */
+const PENCIL =
+    "M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm.176 4.823L9.75 4.81l-6.286 6.287a.253.253 0 0 0-.064.108l-.558 1.953 1.953-.558a.253.253 0 0 0 .108-.064Zm1.238-3.763a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354Z";
+
+const RenameRow = ({ pocket, value, onChange, onSave, onCancel, saving }) => {
     const { html } = pocket;
+
+    return html`<div class="gt-rename-row" onClick=${(event) => event.stopPropagation()}>
+        <input
+            class="gt-filter-box gt-rename-input"
+            type="text"
+            value=${value}
+            aria-label="New name"
+            autoFocus
+            onInput=${(event) => onChange(event.currentTarget.value)}
+            onKeyDown=${(event) => {
+                if (event.key === "Enter" && !saving) onSave();
+                if (event.key === "Escape") onCancel();
+            }}
+        />
+        <button class="button small" disabled=${saving} onClick=${onSave}>${saving ? "…" : "Save"}</button>
+        <button class="button small muted" disabled=${saving} onClick=${onCancel}>Cancel</button>
+    </div>`;
+};
+
+const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming, onStartRename, onRenameChange, onSaveRename, onCancelRename, savingRename }) => {
+    const { html } = pocket;
+
+    const isEditing = (kind, id) =>
+        renaming !== null && renaming.host === host.key && renaming.kind === kind && renaming.targetId === id;
+
+    const editBtn = (kind, targetId, payload, currentLabel) =>
+        html`<button
+            class="gt-edit-btn"
+            title=${`Rename ${kind}`}
+            aria-label=${`Rename ${kind}`}
+            onClick=${(event) => {
+                event.stopPropagation();
+                onStartRename({ host: host.key, kind, targetId, ...payload, label: currentLabel ?? "" });
+            }}
+        >
+            <${Mark} pocket=${pocket} path=${PENCIL} size=${12} />
+        </button>`;
 
     return html`<li class="gt-machine">
         <div class="gt-machine-head">
@@ -137,12 +178,24 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow }) => {
             : html`<ul class="gt-sessions">
                   ${host.sessions.map(
                       (session) => html`<li key=${session.id}>
-                          <button class="gt-session ${openSession(host, session) ? "is-picked" : ""}" onClick=${() => onOpen(host)}>
-                              <span class="gt-session-tick" aria-hidden="true">
-                                  ${openSession(host, session) ? html`<${Mark} pocket=${pocket} path=${TICK} size=${14} />` : null}
-                              </span>
-                              <span class="gt-session-name">${session.label}</span>
-                          </button>
+                          ${isEditing("session", session.id)
+                              ? html`<${RenameRow}
+                                    pocket=${pocket}
+                                    value=${renaming.label}
+                                    onChange=${onRenameChange}
+                                    onSave=${onSaveRename}
+                                    onCancel=${onCancelRename}
+                                    saving=${savingRename}
+                                />`
+                              : html`<div class="gt-row-wrap">
+                                    <button class="gt-session ${openSession(host, session) ? "is-picked" : ""}" onClick=${() => onOpen(host)}>
+                                        <span class="gt-session-tick" aria-hidden="true">
+                                            ${openSession(host, session) ? html`<${Mark} pocket=${pocket} path=${TICK} size=${14} />` : null}
+                                        </span>
+                                        <span class="gt-session-name">${session.label}</span>
+                                    </button>
+                                    ${editBtn("session", session.id, { session: session.id }, session.label)}
+                                </div>`}
                           ${(session.windows ?? []).length === 0
                               ? null
                               : html`<ul class="gt-windows">
@@ -151,39 +204,67 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow }) => {
                                         const hasMultiPanes = panes.length > 0;
 
                                         return html`<li key=${window.id || window.block}>
-                                            <button
-                                                class="gt-window ${!hasMultiPanes && openWindow(host, window) ? "is-picked" : ""}"
-                                                disabled=${window.block === ""}
-                                                title=${window.block === "" ? "This window holds no terminal" : window.id}
-                                                onClick=${() => onOpen(host, { session: session.id, block: window.block })}
-                                            >
-                                                <span class="gt-window-tick" aria-hidden="true">
-                                                    ${!hasMultiPanes && openWindow(host, window)
-                                                        ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
-                                                        : null}
-                                                </span>
-                                                <span class="gt-window-name">${window.label === "" ? "Window" : window.label}</span>
-                                                ${panes.length > 1
-                                                    ? html`<span class="gt-window-count">${panes.length} panes</span>`
-                                                    : null}
-                                            </button>
+                                            ${isEditing("window", window.id)
+                                                ? html`<${RenameRow}
+                                                      pocket=${pocket}
+                                                      value=${renaming.label}
+                                                      onChange=${onRenameChange}
+                                                      onSave=${onSaveRename}
+                                                      onCancel=${onCancelRename}
+                                                      saving=${savingRename}
+                                                  />`
+                                                : html`<div class="gt-row-wrap">
+                                                      <button
+                                                          class="gt-window ${!hasMultiPanes && openWindow(host, window) ? "is-picked" : ""}"
+                                                          disabled=${window.block === ""}
+                                                          title=${window.block === "" ? "This window holds no terminal" : window.id}
+                                                          onClick=${() => onOpen(host, { session: session.id, block: window.block })}
+                                                      >
+                                                          <span class="gt-window-tick" aria-hidden="true">
+                                                              ${!hasMultiPanes && openWindow(host, window)
+                                                                  ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
+                                                                  : null}
+                                                          </span>
+                                                          <span class="gt-window-name">${window.label === "" ? "Window" : window.label}</span>
+                                                          ${panes.length > 1
+                                                              ? html`<span class="gt-window-count">${panes.length} panes</span>`
+                                                              : null}
+                                                      </button>
+                                                      ${window.id
+                                                          ? editBtn("window", window.id, { session: session.id, window: window.id }, window.label)
+                                                          : null}
+                                                  </div>`}
                                             ${hasMultiPanes
                                                 ? html`<ul class="gt-pane-rows">
                                                       ${panes.map(
                                                           (pane) => html`<li key=${pane.block}>
-                                                              <button
-                                                                  class="gt-pane-row ${openWindow(host, pane) ? "is-picked" : ""}"
-                                                                  disabled=${pane.block === ""}
-                                                                  title=${pane.block}
-                                                                  onClick=${() => onOpen(host, { session: session.id, block: pane.block })}
-                                                              >
-                                                                  <span class="gt-window-tick" aria-hidden="true">
-                                                                      ${openWindow(host, pane)
-                                                                          ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
-                                                                          : null}
-                                                                  </span>
-                                                                  <span class="gt-window-name">${pane.label === "" ? "Pane" : pane.label}</span>
-                                                              </button>
+                                                              ${isEditing("pane", pane.block)
+                                                                  ? html`<${RenameRow}
+                                                                        pocket=${pocket}
+                                                                        value=${renaming.label}
+                                                                        onChange=${onRenameChange}
+                                                                        onSave=${onSaveRename}
+                                                                        onCancel=${onCancelRename}
+                                                                        saving=${savingRename}
+                                                                    />`
+                                                                  : html`<div class="gt-row-wrap">
+                                                                        <button
+                                                                            class="gt-pane-row ${openWindow(host, pane) ? "is-picked" : ""}"
+                                                                            disabled=${pane.block === ""}
+                                                                            title=${pane.block}
+                                                                            onClick=${() => onOpen(host, { session: session.id, block: pane.block })}
+                                                                        >
+                                                                            <span class="gt-window-tick" aria-hidden="true">
+                                                                                ${openWindow(host, pane)
+                                                                                    ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
+                                                                                    : null}
+                                                                            </span>
+                                                                            <span class="gt-window-name">${pane.label === "" ? "Pane" : pane.label}</span>
+                                                                        </button>
+                                                                        ${pane.block
+                                                                            ? editBtn("pane", pane.block, { session: session.id, block: pane.block }, pane.label)
+                                                                            : null}
+                                                                    </div>`}
                                                           </li>`,
                                                       )}
                                                   </ul>`
@@ -217,6 +298,8 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
     const [name, setName] = useState("");
     const [address, setAddress] = useState("");
     const [saving, setSaving] = useState(false);
+    const [renaming, setRenaming] = useState(null);
+    const [savingRename, setSavingRename] = useState(false);
     // The page draws itself again after each reading, and a reading that lands after the page went must not do that.
     const showing = useRef(true);
 
@@ -281,6 +364,34 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
             setError(failure.message);
         } finally {
             setCreating(false);
+        }
+    };
+
+    const saveRename = async () => {
+        if (renaming === null) return;
+        setSavingRename(true);
+
+        try {
+            await pocket.api(
+                "rename",
+                {
+                    host: renaming.host,
+                    kind: renaming.kind,
+                    session: renaming.session,
+                    window: renaming.window,
+                    block: renaming.block,
+                    label: renaming.label,
+                },
+                { method: "POST" },
+            );
+
+            setRenaming(null);
+            setError(null);
+            await read();
+        } catch (failure) {
+            setError(failure.message);
+        } finally {
+            setSavingRename(false);
         }
     };
 
@@ -370,6 +481,12 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
                     here=${here(host)}
                     openSession=${openSession}
                     openWindow=${openWindow}
+                    renaming=${renaming}
+                    onStartRename=${(next) => setRenaming(next)}
+                    onRenameChange=${(value) => setRenaming((prev) => (prev ? { ...prev, label: value } : null))}
+                    onSaveRename=${() => void saveRename()}
+                    onCancelRename=${() => setRenaming(null)}
+                    savingRename=${savingRename}
                 />`,
             )}
         </ul>
