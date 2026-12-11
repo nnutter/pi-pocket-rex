@@ -6,7 +6,7 @@
 export const pocketApi = 1;
 
 import { TerminalView, endedQuietly, keyboardShown, restingHeight, visibleHeight } from "./terminal.js";
-import { NEW_SESSION_ICON, PickerPage, SESSION_ICON } from "./picker.js";
+import { NEW_SESSION_ICON, PickerPage, SESSION_ICON, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
 const PROMPT = "M5 7l4 4-4 4M12 16h7";
@@ -541,19 +541,9 @@ export default function setup(pocket) {
      * The machine that the terminal shows, kept where a reload finds it: the picker chooses it, and the terminal page
      * opens on that machine. Which session and window it shows is the module's to say.
      */
-    const CHOSEN = "x.rex.target";
-
-    const chosen = () => {
-        try {
-            return JSON.parse(globalThis.localStorage?.getItem(CHOSEN) ?? "null");
-        } catch {
-            return null;
-        }
-    };
-
     /** What the terminal page adds to its call: the machine and, when a person picked one, the window's shell there. */
     const targetOf = () => {
-        const found = chosen();
+        const found = chosen(pocket);
 
         if (found === null) return {};
 
@@ -563,7 +553,7 @@ export default function setup(pocket) {
     /** A row of the picker: a machine, or a window in one, which becomes what the terminal shows. */
     const open = (host, window) => {
         globalThis.localStorage?.setItem(
-            CHOSEN,
+            targetKeyOf(pocket),
             JSON.stringify(window === undefined ? { host: host.key } : { host: host.key, session: window.session, block: window.block }),
         );
 
@@ -573,7 +563,7 @@ export default function setup(pocket) {
 
     /** Back to the terminal that belongs to this conversation, on the machine that Pi Pocket runs on. */
     const openOwn = () => {
-        globalThis.localStorage?.removeItem(CHOSEN);
+        globalThis.localStorage?.removeItem(targetKeyOf(pocket));
 
         if (canPanel && pocket.conversationId() !== null) pocket.openPanel("terminal");
         else pocket.openPage("terminal");
@@ -581,7 +571,7 @@ export default function setup(pocket) {
 
     /** Forgets the window that a person picked, when Rex no longer holds it. */
     const forgetChosen = () => {
-        globalThis.localStorage?.removeItem(CHOSEN);
+        globalThis.localStorage?.removeItem(targetKeyOf(pocket));
     };
 
     /** The picker, from the terminal's own bar: choosing another machine should not mean leaving the terminal first. */

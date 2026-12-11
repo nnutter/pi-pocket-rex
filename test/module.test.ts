@@ -1243,6 +1243,49 @@ describe("panes of a window", () => {
         expect(panesOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: "block:1" });
     });
 
+    test("a pick opens the same window again when the terminal opens with it", async () => {
+        const server = serve({ windows: { "session:1": [here(), theirs()] } });
+        const fake = module(server);
+
+        const first = await open(fake, server, { session: "session:1", block: "block:2" });
+        const again = await open(fake, server, { session: "session:1", block: "block:2" });
+
+        expect(first.terminal).toMatchObject({ block: "block:2" });
+        expect(again.terminal).toMatchObject({ block: "block:2" });
+    });
+
+    test("a pick in one conversation leaves the other conversation's own window alone", async () => {
+        // Two conversations in two worktrees, with the same name and folder: each has a window of its own, and
+        // a pick that a browser sends for one of them must not answer for the other.
+        const server = serve({ windows: { "session:1": [here(), theirs()] } });
+        const fake = module(server, {
+            sessions: [
+                { id: 7, cwd: root },
+                { id: 8, cwd: root, title: "Here" },
+            ],
+        });
+
+        const own7 = await open(fake, server, { conversation: 7 });
+        const own8 = await open(fake, server, { conversation: 8 });
+
+        expect(own7.terminal).toMatchObject({ block: "block:1" });
+        expect(own8.terminal.block).not.toBe("block:1");
+
+        // The first conversation picks another window, and opens its terminal with it again.
+        const picked = await open(fake, server, { conversation: 7, session: "session:1", block: "block:2" });
+        const again = await open(fake, server, { conversation: 7, session: "session:1", block: "block:2" });
+
+        expect(picked.terminal).toMatchObject({ block: "block:2" });
+        expect(again.terminal).toMatchObject({ block: "block:2" });
+
+        // The second conversation still comes back to its own window, and so does the first one without its pick.
+        const still8 = await open(fake, server, { conversation: 8 });
+        const still7 = await open(fake, server, { conversation: 7 });
+
+        expect(still8.terminal).toMatchObject({ block: own8.terminal.block });
+        expect(still7.terminal).toMatchObject({ block: "block:1" });
+    });
+
     test("keeps a pane that this module made while its window lives", async () => {
         const server = serve({ windows: { "session:1": [splitHere()] } });
         const ledger: Record<string, unknown> = {

@@ -9,12 +9,29 @@ export const SESSION_ICON =
 export const NEW_SESSION_ICON =
     "M7.122.392a1.75 1.75 0 0 1 1.756 0l5.003 2.902c.83.481.83 1.68 0 2.162L8.878 8.358a1.75 1.75 0 0 1-1.756 0L2.119 5.456a1.25 1.25 0 0 1 0-2.162ZM8.125 1.69a.25.25 0 0 0-.25 0L3.244 4.375 7.875 7.06a.25.25 0 0 0 .25 0l4.63-2.685ZM1.602 7.789a.75.75 0 0 1 1.024-.272l5.249 3.044a.749.749 0 1 1-.753 1.296L1.874 8.813a.75.75 0 0 1-.272-1.024m0 3.5a.75.75 0 0 1 1.024-.272l5.249 3.044a.749.749 0 1 1-.753 1.296l-5.248-3.044a.75.75 0 0 1-.272-1.024M11.75 15.25v-2h-2a.75.75 0 0 1 0-1.5h2v-2a.75.75 0 0 1 1.5 0v2h2a.75.75 0 0 1 0 1.5h-2v2a.75.75 0 0 1-1.5 0";
 
-/** Where the terminal keeps the session that it shows, which is what a tick in this list marks. */
-const CHOSEN = "x.rex.target";
+/**
+ * Where a surface keeps the machine that a person picked, one key for each conversation, named for the
+ * conversation that made the pick. The pick belongs to the conversation that made it, so it sticks there
+ * across reloads and never reaches another conversation. The page that belongs to no conversation is number
+ * 0, and its key is its own: no conversation's pick reaches it, and its pick reaches no conversation.
+ *
+ * The old key named no conversation, so every surface shared it: whichever surface wrote last owned it, and
+ * a pick made in one conversation followed the person into every other one — a window that Rex no longer held
+ * replaced this conversation's own window, and the Terminal button opened what the picker had last touched
+ * rather than this conversation's own terminal. It is cleared here, so that it can never be read again: each
+ * surface comes back to its own window instead, and a fresh pick sticks to its own conversation again.
+ */
+export function targetKeyOf(pocket) {
+    globalThis.localStorage?.removeItem("x.rex.target");
 
-function chosen() {
+    const conversation = typeof pocket.conversationId === "function" ? pocket.conversationId() ?? 0 : 0;
+
+    return `x.rex.target:${conversation}`;
+}
+
+export function chosen(pocket) {
     try {
-        return JSON.parse(globalThis.localStorage?.getItem(CHOSEN) ?? "null");
+        return JSON.parse(globalThis.localStorage?.getItem(targetKeyOf(pocket)) ?? "null");
     } catch {
         return null;
     }
@@ -236,7 +253,7 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
 
     // What the terminal shows now: the machine, and the window of it when a person picked one rather than leaving the
     // terminal on this conversation's own. A tick says which one a person already has open.
-    const now = chosen();
+    const now = chosen(pocket);
     const mine = typeof pocket.conversationId === "function" ? pocket.conversationId() : null;
     const here = (host) => now !== null && now.host === host.key;
     const openSession = (host, session) => now !== null && now.host === host.key && now.session === session.id && !now.block;

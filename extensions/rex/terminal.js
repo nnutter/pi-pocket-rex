@@ -2,6 +2,7 @@
  * The screen of one terminal: a grid of rows and runs that `rex.ts` sends, drawn as DOM, and a hidden
  * textarea that turns keystrokes into the key events that Ghostty's encoder reads.
  */
+import { targetKeyOf } from "./picker.js";
 
 /** How long a wheel event waits for another one before it is a notch of its own rather than a turn of a trackpad. */
 const NOTCH_MS = 30;
@@ -1235,12 +1236,15 @@ export class TerminalView {
         }
     }
 
-    /** Keeps the pane that was chosen, so that a reload comes back to it. */
+    /**
+     * Keeps the pane that was chosen, so that a reload comes back to it. The pick is the conversation's own, so
+     * that a pane picked in one conversation does not follow the person into another one.
+     */
     #rememberPane(block) {
         if (this.#hostKey === null || this.#sessionId === null) return;
 
         globalThis.localStorage?.setItem(
-            "x.rex.target",
+            targetKeyOf(this.#pocket),
             JSON.stringify({ host: this.#hostKey, session: this.#sessionId, block }),
         );
     }
