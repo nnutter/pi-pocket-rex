@@ -40,7 +40,9 @@ export interface FakeWeb {
     sessions: Session[];
     sent: Sent[];
     routes: string[];
+    routeAccess: Map<string, string | undefined>;
     clients: string[];
+    clientAccess: Map<string, string | undefined>;
     settings: unknown[];
     get disposed(): boolean;
     dispose(): Promise<void>;
@@ -55,7 +57,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     const handlers = new Map<string, (request: unknown) => unknown>();
     const sent: Sent[] = [];
     const routes: string[] = [];
+    const routeAccess = new Map<string, string | undefined>();
     const clients: string[] = [];
+    const clientAccess = new Map<string, string | undefined>();
     const settings: unknown[] = [];
     const dispose: Array<() => unknown> = [];
     const state: { disposed: boolean } = { disposed: false };
@@ -66,8 +70,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     const web = {
         api: 2,
         module: "rex",
-        route(method: string, path: string, handle: (request: unknown) => unknown) {
+        route(method: string, path: string, handle: (request: unknown) => unknown, routeOptions?: { access?: string }) {
             routes.push(`${method} ${path}`);
+            routeAccess.set(`${method} ${path}`, routeOptions?.access);
             handlers.set(`${method} ${path}`, handle);
 
             return {
@@ -77,8 +82,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
                 },
             };
         },
-        client(entry: string) {
+        client(entry: string, clientOptions?: { access?: string }) {
             clients.push(entry);
+            clientAccess.set(entry, clientOptions?.access);
         },
         settings(fields: unknown[]) {
             settings.push(...fields);
@@ -175,7 +181,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
         sessions,
         sent,
         routes,
+        routeAccess,
         clients,
+        clientAccess,
         settings,
         get disposed() {
             return state.disposed;

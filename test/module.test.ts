@@ -1643,3 +1643,19 @@ describe("the tabs of the app", () => {
         expect(methods(server)).not.toContain("session.attach");
     }, 30_000);
 });
+
+describe("access control", () => {
+    test("locks every route and the browser module explicitly to owner", () => {
+        const server = serve();
+        const fake = module(server);
+
+        expect(fake.routes.length).toBeGreaterThan(0);
+
+        for (const route of fake.routes) {
+            expect(fake.routeAccess.get(route)).toBe("owner");
+        }
+
+        expect(fake.clients).toEqual(["rex"]);
+        expect(fake.clientAccess.get("rex")).toBe("owner");
+    });
+});

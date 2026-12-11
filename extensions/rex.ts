@@ -2070,6 +2070,9 @@ export default function createRex(_host: Host | null, web: Web) {
      * The module ends what no tab is watching when the last one goes. A reload is a goodbye and a hello, a moment
      * apart, so a hello takes back the goodbye that waits.
      */
+    /** Every route and the browser module are locked to the owner: a shell is full host access. */
+    const OWNER_ONLY = { access: "owner" } as const;
+
     web.route("POST", "tabs", (request) => {
         const tab = String(request.body.tab ?? "");
 
@@ -2086,7 +2089,7 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "tabs/gone", (request) => {
         const tab = String(request.body.tab ?? "");
@@ -2094,10 +2097,10 @@ export default function createRex(_host: Host | null, web: Web) {
         if (tab !== "" && tabs.delete(tab) && tabs.size === 0) waitForTab();
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     // The picker's own call: every machine, with the sessions under it, as Rex shows them.
-    web.route("GET", "hosts", async () => ({ hosts: await Promise.all((await hostList()).map((host) => describe(host))) }));
+    web.route("GET", "hosts", async () => ({ hosts: await Promise.all((await hostList()).map((host) => describe(host))) }), OWNER_ONLY);
 
     web.route("GET", "terminals", (request) => {
         closeArchived(request.sessions());
@@ -2113,7 +2116,7 @@ export default function createRex(_host: Host | null, web: Web) {
             bun: findBun() !== null,
             runner: existsSync(join(runtimeDir(), "rex-host.ts")),
         };
-    });
+    }, OWNER_ONLY);
 
     // A machine that the person names, kept where Rex keeps its own list: on this machine's server, so that Rex.app
     // shows it too. Without a server here there is nothing to write it to, and the setting is the way in.
@@ -2139,7 +2142,7 @@ export default function createRex(_host: Host | null, web: Web) {
         });
 
         return { ok: true, label, endpoint };
-    });
+    }, OWNER_ONLY);
 
     // A shell in the one session, on the machine that the page named: the row that Rex's own picker has at the bottom.
     web.route("POST", "sessions", async (request) => {
@@ -2158,7 +2161,7 @@ export default function createRex(_host: Host | null, web: Web) {
         const shell = await newShell(client, host.key, sessionId, label === "" ? POCKET_SESSION : label, cwd, takenOf(windows));
 
         return { host: host.key, session: sessionId, window: shell.windowId, block: shell.blockId, label: shell.windowLabel };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals", async (request) => {
         closeArchived(request.sessions());
@@ -2248,13 +2251,13 @@ export default function createRex(_host: Host | null, web: Web) {
             frame: snapshot(terminal),
             panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
         };
-    });
+    }, OWNER_ONLY);
 
     web.route("GET", "terminals/:id", (request) => {
         const terminal = find(request);
 
         return { terminal: summary(terminal), frame: snapshot(terminal) };
-    });
+    }, OWNER_ONLY);
 
     // The panes of a window, as the switcher strip shows them: one row for each terminal pane, in the order that Rex
     // holds them. In the panel one pane shows at a time, so the strip is the way to another pane of the same window.
@@ -2271,7 +2274,7 @@ export default function createRex(_host: Host | null, web: Web) {
             windowLabel: found.windowLabel,
             panes: found.panes,
         };
-    });
+    }, OWNER_ONLY);
 
     // A new pane to the right of the pane that is shown, in the same folder, running a shell. In Rex both panes show
     // side by side. In the panel the new pane shows, and the strip shows both.
@@ -2311,7 +2314,7 @@ export default function createRex(_host: Host | null, web: Web) {
         }));
 
         return { terminal: summary(terminal), frame: snapshot(terminal), panes: found.panes };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/input", async (request) => {
         const terminal = find(request);
@@ -2329,7 +2332,7 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/paste", async (request) => {
         const terminal = find(request);
@@ -2343,7 +2346,7 @@ export default function createRex(_host: Host | null, web: Web) {
         });
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/focus", async (request) => {
         const terminal = find(request);
@@ -2355,7 +2358,7 @@ export default function createRex(_host: Host | null, web: Web) {
         });
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     /** The clipboard's text, for a program that asked for it: the page read it, and this is the answer to that ask. */
     web.route("POST", "terminals/:id/clipboard", async (request) => {
@@ -2366,7 +2369,7 @@ export default function createRex(_host: Host | null, web: Web) {
         await type(terminal, `\u001b]52;${selection};${Buffer.from(text, "utf8").toString("base64")}\u001b\\`);
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/resize", async (request) => {
         const terminal = find(request);
@@ -2388,7 +2391,7 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true, cols, rows };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/scroll", (request) => {
         const terminal = find(request);
@@ -2398,15 +2401,15 @@ export default function createRex(_host: Host | null, web: Web) {
         write(terminal, { op: "scroll", to });
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("DELETE", "terminals/:id", (request) => {
         end(find(request));
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
-    web.client("rex");
+    web.client("rex", OWNER_ONLY);
 
     web.onDispose(() => {
         if (leaving !== null) clearTimeout(leaving);
