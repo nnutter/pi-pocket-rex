@@ -21,26 +21,101 @@
     display: none;
 }
 
-.gt-pane {
+.gt-pane-pill {
+    display: inline-flex;
+    align-items: center;
     flex: none;
-    max-width: 12rem;
-    padding: 0.3rem 0.6rem;
     border: 1px solid var(--line);
     border-radius: 999px;
     background: var(--card);
     color: var(--text);
+    overflow: hidden;
+}
+
+.gt-pane-pill.is-current {
+    background: color-mix(in srgb, var(--accent) 16%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    font-weight: 600;
+}
+
+.gt-pane {
+    flex: none;
+    max-width: 11rem;
+    padding: 0.3rem 0.6rem;
+    border: none;
+    background: transparent;
+    color: inherit;
     font: inherit;
     font-size: 0.85rem;
     line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    cursor: pointer;
 }
 
-.gt-pane.is-current {
-    background: color-mix(in srgb, var(--accent) 16%, var(--card));
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+.gt-pane-x {
+    flex: none;
+    padding: 0.25rem 0.45rem 0.25rem 0.15rem;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.9rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.gt-pane-x:hover,
+.gt-pane-x:active {
+    color: var(--text);
+}
+
+/* In-place quick-switcher sheet overlay above the terminal. */
+.gt-sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 0.5rem;
+    background: rgb(0 0 0 / 45%);
+    backdrop-filter: blur(4px);
+    border-radius: 10px;
+}
+
+.gt-sheet {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 35%);
+    overflow: hidden;
+}
+
+.gt-sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+}
+
+.gt-sheet-title {
     font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.gt-sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0.4rem 0.5rem;
 }
 
 .gt-page {

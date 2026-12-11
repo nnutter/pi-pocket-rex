@@ -508,6 +508,44 @@ export class TerminalView {
         await this.open(false);
     }
 
+    async closePane(block) {
+        if (!block || this.#id === null || this.#opening || this.#destroyed) return;
+
+        try {
+            const answer = await this.#pocket.api(`terminals/${this.#id}/panes/${encodeURIComponent(block)}`, undefined, {
+                method: "DELETE",
+            });
+
+            if (this.#destroyed) return;
+
+            const remaining = Array.isArray(answer.panes) ? answer.panes : [];
+
+            if (block === this.#state.pane) {
+                const next = remaining[0];
+
+                if (next && this.#hostKey !== null && this.#sessionId !== null) {
+                    globalThis.localStorage?.setItem(
+                        targetKeyOf(this.#pocket),
+                        JSON.stringify({ host: this.#hostKey, session: this.#sessionId, block: next.block }),
+                    );
+                    await this.open(false);
+                } else {
+                    this.#onClose?.();
+                }
+            } else {
+                this.#publish({ panes: remaining });
+            }
+        } catch (error) {
+            if (!this.#destroyed) this.#publish({ error: error.message });
+        }
+    }
+
+    /** Re-opens on whatever target is now stored in localStorage (used by the in-place quick switcher). */
+    async switchTarget() {
+        if (this.#destroyed) return;
+        await this.open(false);
+    }
+
     destroy() {
         this.#destroyed = true;
         clearTimeout(this.#grabTimer);

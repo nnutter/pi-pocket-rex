@@ -1638,4 +1638,34 @@ describe("access control", () => {
         expect(fake.clients).toEqual(["rex"]);
         expect(fake.clientAccess.get("rex")).toBe("owner");
     });
+
+    test("supports split below and closing a split pane via DELETE", async () => {
+        const server = serve();
+        const fake = module(server);
+        const first = await open(fake, server);
+
+        server.requests.length = 0;
+
+        const split = await fake.call<{ terminal: Summary; panes: Array<{ block: string }> }>({
+            method: "POST",
+            path: "terminals/:id/panes",
+            params: { id: first.terminal.id },
+            body: { direction: "below" },
+        });
+
+        const createCall = server.requests.find((each) => each.method === "session.new_split");
+        expect(createCall?.payload).toMatchObject({ direction: "vertical", side: "after" });
+        expect(split.panes.length).toBeGreaterThanOrEqual(2);
+
+        server.requests.length = 0;
+
+        const closed = await fake.call<{ ok: boolean; panes: Array<{ block: string }> }>({
+            method: "DELETE",
+            path: "terminals/:id/panes/:block",
+            params: { id: first.terminal.id, block: split.terminal.block },
+        });
+
+        expect(closed.ok).toBe(true);
+        expect(methods(server)).toContain("block.close");
+    });
 });

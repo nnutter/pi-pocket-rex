@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "933012394eb1807a7b92d55c65fd73cd6ee36480",
+        "commit": "c1f4d9ebaaf661c8896fd16942407a2dce2ecef3",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "a978b89ab69c466105feae8c5e33a5c2b9be50d227b7fb86f306088366d50571",
-            "size": 97495
+            "sha256": "1de8f789c90a1eff6cdcd0d9dec19ea458320239a5d81a3e7254a5cea93fcd06",
+            "size": 98816
         },
         {
             "name": "_rex-client.ts",
@@ -34,8 +34,8 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "9a9c41cd58e46003505eed77bfeb66e834c57732c1240a50fb9cd2aa47ea77c9",
-            "size": 30433
+            "sha256": "aef71a02b3972f44ceade2247e8466f42de13a0fa667506e0ee630987d50c824",
+            "size": 32808
         },
         {
             "name": "rex/rex-terminal.js",
@@ -44,8 +44,8 @@
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "12c1ccee8e934810fa71942007523d1dad8006ea837ed90274521b4089c23caf",
-            "size": 16840
+            "sha256": "9319ba79f51e42647f1afedccd22daac94ac55dcc951e6b96fe35de4841447dd",
+            "size": 18218
         },
         {
             "name": "rex/picker.js",
@@ -54,8 +54,8 @@
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "5fa8312ebbe9912a2412c7accbaa7231b459ccec8a532dac8f3ec158bba651a0",
-            "size": 24006
+            "sha256": "78ed5827aa26d0df93e4af9c54640d5e56a54dee252953c4ea3e75140067279f",
+            "size": 25452
         },
         {
             "name": "rex/xterm.js",
@@ -105,6 +105,7 @@
             "GET terminals/:id",
             "GET terminals/:id/panes",
             "POST terminals/:id/panes",
+            "DELETE terminals/:id/panes/:block",
             "POST terminals/:id/input",
             "POST terminals/:id/paste",
             "POST terminals/:id/focus",

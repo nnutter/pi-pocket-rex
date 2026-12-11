@@ -1197,14 +1197,17 @@ export default function createRex(_host: Host | null, web: Web) {
         anchor: Terminal,
         window: RexWindow,
         cwd: string,
+        split: string = "right",
     ): Promise<Shell> {
         const taken = new Set(terminalPanes(window).map((each) => (each.label ?? "").trim()));
         const label = freeName(taken, (window.label ?? "").trim() || anchor.windowLabel || POCKET_SESSION);
+        const vertical = split === "below" || split === "above";
+        const before = split === "left" || split === "above";
         const made = await client.call<{ block_ids?: string[] | null }>("session.new_split", {
             session_id: sessionId,
             anchor_id: anchor.blockId,
-            direction: "horizontal",
-            side: "after",
+            direction: vertical ? "vertical" : "horizontal",
+            side: before ? "before" : "after",
             layout: { block: { flavor: `${TERMINAL_CREATOR}.shell`, label, options: { cwd } } },
             focus: true,
         });
@@ -2172,7 +2175,8 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         const folder = anchor.conversation !== 0 ? folderOf(request.sessions(), anchor.conversation) : homedir();
-        const shell = await newPaneShell(client, anchor.hostKey, anchor.sessionId, anchor, window, folder);
+        const split = typeof request.body.direction === "string" ? request.body.direction : "right";
+        const shell = await newPaneShell(client, anchor.hostKey, anchor.sessionId, anchor, window, folder, split);
         const host: RexHost = {
             key: anchor.hostKey,
             label: anchor.hostLabel,
@@ -2187,6 +2191,29 @@ export default function createRex(_host: Host | null, web: Web) {
         }));
 
         return { terminal: summary(terminal), snapshot: snapshot(terminal), panes: found.panes };
+    }, OWNER_ONLY);
+
+    // Closes a split pane in Rex and returns the window's remaining panes.
+    web.route("DELETE", "terminals/:id/panes/:block", async (request) => {
+        const anchor = find(request);
+        const blockId = String(request.params.block ?? "").trim();
+
+        if (blockId === "") throw web.error(400, "Missing pane block id.");
+
+        const matching = terminalOf(anchor.hostKey, anchor.sessionId, blockId);
+        if (matching !== undefined) unwatch(matching);
+
+        await anchor.client.call("block.close", { session_id: anchor.sessionId, block_id: blockId }).catch(() => {});
+        forgetBlock(anchor.hostKey, blockId);
+        forgetPane(anchor.hostKey, blockId);
+        forgetWindow(anchor.hostKey, blockId);
+
+        const found = await panesOf(anchor.client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
+            windowLabel: anchor.windowLabel,
+            panes: [] as PaneRow[],
+        }));
+
+        return { ok: true, panes: found.panes };
     }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/input", async (request) => {
