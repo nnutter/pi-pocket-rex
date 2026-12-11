@@ -227,6 +227,8 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     const switchSurface = () => onSwitch(surface);
 
     const restart = () => void view()?.restart();
+    const newPane = () => void view()?.newPane();
+    const showPane = (block) => () => void view()?.switchPane(block);
 
     useEffect(() => {
         const view = new TerminalView(pocket, {
@@ -312,6 +314,8 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     // page. The button shows the surface that a tap gives, and says it in its title.
     const PANEL = "M10.25 2.25h1.5v11.5h-1.5z";
     const PAGE = "M2.25 4.75h11.5v1.5H2.25z";
+    // A window split in two: a new pane to the right of the pane that is shown.
+    const SPLIT = "M2.25 2.25h4.5v11.5h-4.5zm7 0h4.5v11.5h-4.5z";
 
     const button = (label, title, run, extra = "") => {
         // One press, one action: the press and the click that may follow it share the one guard.
@@ -338,6 +342,21 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
             view()?.arm(name);
         });
 
+    const pane = (row) => {
+        const go = once(showPane(row.block));
+
+        return html`<button
+            class="gt-pane ${row.block === state.pane ? "is-current" : ""}"
+            title=${row.label}
+            aria-label=${row.label}
+            aria-current=${row.block === state.pane ? "true" : undefined}
+            onPointerDown=${go}
+            onClick=${go}
+        >
+            ${row.label === "" ? "Pane" : row.label}
+        </button>`;
+    };
+
     // The round Control of the row, and the round key that puts the keyboard away, which asks for nothing back.
     const ctrl = arm("ctrl");
 
@@ -352,6 +371,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
             ${state.flash ? html`<span class="gt-flash small muted">${state.flash}</span>` : null}
             <div class="gt-actions">
                 ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
+                ${button(icon(SPLIT), "New pane", newPane, "gt-pane")}
                 ${button(icon(SESSION_ICON), "Another session", onChoose, "gt-sessions")}
             </div>
             ${state.session
@@ -375,6 +395,11 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 ${button(icon(OVER_PLUS, GLASS_OVER), "Larger text", () => view()?.setFont(1), "gt-font")}
             </div>
         </div>
+        ${Array.isArray(state.panes) && state.panes.length > 1
+            ? html`<div class="gt-switcher" role="tablist" aria-label="Panes">
+                  ${state.panes.map((row) => pane(row))}
+              </div>`
+            : null}
         <div class="gt-panes">
             <div class="gt-view" ref=${box}></div>
             ${state.error

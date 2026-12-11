@@ -129,7 +129,7 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow }) => {
                               ? null
                               : html`<ul class="gt-windows">
                                     ${(session.windows ?? []).map(
-                                        (window) => html`<li key=${window.id}>
+                                        (window) => html`<li key=${window.block === "" ? window.id : `${window.id}:${window.block}`}>
                                             <button
                                                 class="gt-window ${openWindow(host, window) ? "is-picked" : ""}"
                                                 disabled=${window.block === ""}
