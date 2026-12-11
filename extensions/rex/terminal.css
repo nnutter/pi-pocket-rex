@@ -374,9 +374,11 @@
 .rex-term-inner .xterm {
     height: 100%;
     width: 100%;
+    background-color: var(--bg);
 }
 
 .rex-term-inner .xterm-viewport {
+    background-color: var(--bg) !important;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     scrollbar-width: thin;
