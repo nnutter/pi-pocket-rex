@@ -181,6 +181,9 @@ export default function createRex(host: Host | null, web: Web) {
     /** The name that each shell gives itself, by the block that it runs in, and when Rex was last asked for it. */
     const shellTitles = new Map<string, { title: string; at: number }>();
 
+    /** Blocks explicitly renamed via POST /rename, whose Rex block label takes precedence over shell titles. */
+    const renamedBlocks = new Set<string>();
+
     /** The goodbye that waits for a tab to come back, while one waits. */
     let leaving: ReturnType<typeof setTimeout> | null = null;
 
@@ -1150,7 +1153,12 @@ export default function createRex(host: Host | null, web: Web) {
     ): Promise<string> {
         const block = pane.block_id ?? "";
 
-        if (mine(hostKey, sessionId, block)) return (pane.label ?? "").trim() || (window.label ?? "").trim();
+        if (mine(hostKey, sessionId, block) || renamedBlocks.has(block)) {
+            const custom = (pane.label ?? "").trim();
+            if (custom !== "") return custom;
+        }
+
+        if (mine(hostKey, sessionId, block)) return (window.label ?? "").trim();
 
         return await shellTitleOf(client, sessionId, block);
     }
@@ -2211,6 +2219,15 @@ export default function createRex(host: Host | null, web: Web) {
                 if (blockId === "") throw web.error(400, "Missing pane block id.");
                 await client.call("session.set_block_label", { session_id: sessionId, block_id: blockId, label });
                 shellTitles.delete(blockId);
+
+                if (label !== "") renamedBlocks.add(blockId);
+                else renamedBlocks.delete(blockId);
+
+                for (const terminal of terminals.values()) {
+                    if (terminal.hostKey === host.key && terminal.sessionId === sessionId && terminal.blockId === blockId) {
+                        if (label !== "") terminal.shellTitle = label;
+                    }
+                }
             } else {
                 throw web.error(400, `Unknown rename kind: ${kind}`);
             }

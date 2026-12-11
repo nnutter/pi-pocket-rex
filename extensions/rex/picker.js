@@ -385,8 +385,46 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
                 { method: "POST" },
             );
 
+            const target = renaming;
             setRenaming(null);
             setError(null);
+
+            // Optimistically update the displayed name right away before the fresh GET /hosts lands.
+            setListing((prev) =>
+                prev === null
+                    ? null
+                    : prev.map((host) => {
+                          if (host.key !== target.host) return host;
+
+                          return {
+                              ...host,
+                              sessions: host.sessions.map((session) => {
+                                  if (session.id !== target.session) return session;
+                                  if (target.kind === "session") return { ...session, label: target.label || session.label };
+
+                                  return {
+                                      ...session,
+                                      windows: (session.windows ?? []).map((win) => {
+                                          if (target.kind === "window" && win.id === target.window) {
+                                              return { ...win, label: target.label || win.label };
+                                          }
+                                          if (target.kind === "pane") {
+                                              return {
+                                                  ...win,
+                                                  panes: (win.panes ?? []).map((p) =>
+                                                      p.block === target.block ? { ...p, label: target.label || p.label } : p,
+                                                  ),
+                                              };
+                                          }
+
+                                          return win;
+                                      }),
+                                  };
+                              }),
+                          };
+                      }),
+            );
+
             await read();
         } catch (failure) {
             setError(failure.message);

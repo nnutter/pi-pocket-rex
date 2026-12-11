@@ -275,7 +275,19 @@ test("creates a brand-new Rex session when newSession is true", async () => {
 });
 
 test("renames a session, window, or pane via POST /rename", async () => {
-    const local = serve({ sessions: [{ session_id: "session:1", label: "Pi Pocket" }] });
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:1",
+                    label: "Here",
+                    blocks: [{ block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" }],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
     const fake = module({ local: local.url });
 
     await fake.call({
@@ -307,6 +319,21 @@ test("renames a session, window, or pane via POST /rename", async () => {
         session_id: "session:1",
         block_id: "block:1",
         label: "logs",
+    });
+
+    // Subsequent GET /hosts must return the renamed session, window, and pane labels (not the old shell title).
+    const after = await hosts(fake);
+    expect(after[0]!.sessions[0]).toEqual({
+        id: "session:1",
+        label: "work",
+        windows: [
+            {
+                id: "window:1",
+                label: "editor",
+                block: "block:1",
+                panes: [{ block: "block:1", label: "logs" }],
+            },
+        ],
     });
 });
 

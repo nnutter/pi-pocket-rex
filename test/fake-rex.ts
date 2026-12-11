@@ -268,8 +268,29 @@ export function fakeRex(options: FakeRexOptions = {}): FakeRex {
 
             return { block_id: asked.block_id, revision: 1 };
         }
-        if (method === "session.set_label" || method === "session.set_window_label" || method === "session.set_block_label") {
+        if (method === "session.set_label") {
             attachedTo(payload);
+            const asked = payload as { session_id?: string; label?: string };
+            const found = listed().find((each) => each.session_id === asked.session_id);
+            if (found !== undefined && typeof asked.label === "string") found.label = asked.label;
+
+            return {};
+        }
+        if (method === "session.set_window_label") {
+            attachedTo(payload);
+            const asked = payload as { session_id?: string; window_id?: string; label?: string };
+            const win = (windows.get(asked.session_id ?? "") ?? []).find((each) => each.window_id === asked.window_id);
+            if (win !== undefined && typeof asked.label === "string") win.label = asked.label;
+
+            return {};
+        }
+        if (method === "session.set_block_label") {
+            attachedTo(payload);
+            const asked = payload as { session_id?: string; block_id?: string; label?: string };
+            for (const win of windows.get(asked.session_id ?? "") ?? []) {
+                const blk = win.blocks.find((each) => each.block_id === asked.block_id);
+                if (blk !== undefined && typeof asked.label === "string") blk.label = asked.label;
+            }
 
             return {};
         }
