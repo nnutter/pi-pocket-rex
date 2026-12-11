@@ -1,17 +1,16 @@
 /**
  * The module against a Rex server that this test writes: the block it takes, the ownership and the size that it sets,
- * the stream that it draws, and the calls that a key, a paste, and a resize make on the control connection.
- *
- * The runner is the real one, with `libghostty-vt` in this repository, so a frame here is the frame a page draws.
+ * the raw VT stream that it relays over SSE, and the calls that a key, a paste, and a resize make on the control
+ * connection.
  */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import createRex, { rexKeyName, rexKeyOf } from "../extensions/rex.ts";
+import createRex, { layoutOfWindow, normalizeVtSnapshot, parseOsc7501, rexKeyName, rexKeyOf } from "../extensions/rex.ts";
 import { fakeRex, type FakeRex, type FakeWindow } from "./fake-rex.ts";
 import { RexCallError } from "../extensions/_rex-client.ts";
-import { fakeWeb, textOf, type FakeWeb, type FrameEvent } from "./fake-web.ts";
+import { decodeBase64, fakeWeb, type DataEvent, type FakeWeb, type SnapshotData } from "./fake-web.ts";
 
 const root = join(import.meta.dir, "..");
 
@@ -92,7 +91,7 @@ function module(
     writeFileSync(join(state, "rex", "made.json"), JSON.stringify(ledger));
 
     const fake = fakeWeb({
-        settings: { local: server.url, runtime: join(root, "src") },
+        settings: { local: server.url },
         sessions: (options.sessions ?? [{ id: 7, cwd: root }]).map((each) => ({
             ...each,
             title: each.title ?? "Here",
@@ -223,7 +222,7 @@ interface Summary {
 }
 
 async function open(fake: FakeWeb, server: FakeRex, body: Record<string, unknown> = {}) {
-    return fake.call<{ terminal: Summary; frame: FrameEvent["frame"] }>({
+    return fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
         method: "POST",
         path: "terminals",
         body: { host: server.url, conversation: 7, cols: 40, rows: 6, ...body },
@@ -246,7 +245,7 @@ async function until(server: FakeRex, method: string, timeoutMs = 15_000): Promi
     }
 }
 
-test("takes the session's terminal block, and draws its screen", async () => {
+test("takes the session's terminal block, and seeds its initial snapshot", async () => {
     const server = serve();
     const fake = module(server);
 
@@ -258,11 +257,11 @@ test("takes the session's terminal block, and draws its screen", async () => {
     expect(methods(server)).toContain("com.superlogical.terminal.resize");
     expect(methods(server)).toContain("com.superlogical.terminal.format");
 
-    // The first frame is what the terminal already had on its screen.
-    await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("seeded"));
+    // The initial snapshot holds the formatted VT bytes from Rex.
+    expect(decodeBase64(answer.snapshot.data)).toContain("seeded");
 });
 
-test("draws the stream after the snapshot that it starts with", async () => {
+test("streams filtered VT bytes over SSE after dropping Rex's snapshot and APC framing", async () => {
     const server = serve({ screen: "" });
     const fake = module(server);
 
@@ -272,9 +271,9 @@ test("draws the stream after the snapshot that it starts with", async () => {
     server.push(new TextEncoder().encode('GHOSTSNP\u0001\u0000binary junk\u001b_rex1;7;{"type":"resize"}\u001b\\'));
     server.push(new TextEncoder().encode("from the stream\r\n"));
 
-    const frame = await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("from the stream"));
+    const event = await fake.waitFor<DataEvent>("data", (each) => decodeBase64(each.data).includes("from the stream"));
 
-    expect(textOf(frame.frame)).not.toContain("GHOSTSNP");
+    expect(decodeBase64(event.data)).not.toContain("GHOSTSNP");
 });
 
 test("types text, and sends keys and pastes as the events that a block takes", async () => {
@@ -318,50 +317,27 @@ test("types text, and sends keys and pastes as the events that a block takes", a
     });
 });
 
-test("puts the view at the prompt before it types, wherever a page left it", async () => {
-    const server = serve();
+test("retains recent VT output in the replay buffer for reloads", async () => {
+    const server = serve({ screen: "" });
     const fake = module(server);
 
     const { terminal } = await open(fake, server);
 
-    // Rex's own message first, since the stream before it is the snapshot of a screen that no screen takes; then more
-    // lines than the screen's rows, so that the first of them goes above the screen, into the scrollback.
     server.push(new TextEncoder().encode('\u001b_rex1;7;{"type":"resize"}\u001b\\'));
-    server.push(new TextEncoder().encode(Array.from({ length: 20 }, (_, at) => `line ${at}\r\n`).join("")));
+    server.push(new TextEncoder().encode("replay-check-line\r\n"));
 
-    const drawn = await fake.waitFor<FrameEvent>("frame", (event) => textOf(event.frame).includes("line 19"));
+    await fake.waitFor<DataEvent>("data", (each) => decodeBase64(each.data).includes("replay-check-line"));
 
-    await fake.call({
-        method: "POST",
-        path: "terminals/:id/scroll",
+    const current = await fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
+        method: "GET",
+        path: "terminals/:id",
         params: { id: terminal.id },
-        body: { to: "top" },
     });
 
-    const top = await fake.waitFor<FrameEvent>(
-        "frame",
-        (event) => event.frame.seq > drawn.frame.seq && textOf(event.frame).includes("line 0"),
-    );
-
-    expect(textOf(top.frame)).toContain("line 0");
-
-    // A key, from a page that may not be the one that scrolled: what it types goes to a line that is in sight.
-    await fake.call({
-        method: "POST",
-        path: "terminals/:id/input",
-        params: { id: terminal.id },
-        body: { text: "x" },
-    });
-
-    const back = await fake.waitFor<FrameEvent>(
-        "frame",
-        (event) => event.frame.seq > top.frame.seq && textOf(event.frame).includes("line 19"),
-    );
-
-    expect(textOf(back.frame)).toContain("line 19");
+    expect(decodeBase64(current.snapshot.data)).toContain("replay-check-line");
 });
 
-test("resizes both the screen and the terminal in Rex", async () => {
+test("resizes the terminal in Rex and updates the snapshot dimensions", async () => {
     const server = serve();
     const fake = module(server);
 
@@ -382,10 +358,14 @@ test("resizes both the screen and the terminal in Rex", async () => {
         payload: { args: { columns: 100, rows: 30 } },
     });
 
-    // The page's size is the one that the terminal has: a frame of the same size comes back.
-    const frame = await fake.waitFor<FrameEvent>("frame", (event) => event.frame.cols === 100 && event.frame.rows === 30);
+    const current = await fake.call<{ terminal: Summary; snapshot: SnapshotData }>({
+        method: "GET",
+        path: "terminals/:id",
+        params: { id: terminal.id },
+    });
 
-    expect(frame.frame.rows).toBe(30);
+    expect(current.snapshot.cols).toBe(100);
+    expect(current.snapshot.rows).toBe(30);
 });
 
 test("lists the terminals that it holds, with the machine that each is on", async () => {
@@ -570,7 +550,17 @@ test("shows the shell of a window that Rex already holds, without taking it from
         body: { text: "echo\r" },
     });
 
+    // Typing into a watched block claims size ownership (`mode: "take"`) and resizes it to the browser viewport
+    // so full-screen TUIs stay aligned, then sends the input.
     expect(server.requests[0]).toMatchObject({
+        method: "session.own_block",
+        payload: { session_id: "session:1", block_ids: ["block:2"], mode: "take" },
+    });
+    expect(server.requests[1]).toMatchObject({
+        method: "com.superlogical.terminal.resize",
+        payload: { session_id: "session:1", block_id: "block:2" },
+    });
+    expect(server.requests[2]).toMatchObject({
         method: "com.superlogical.terminal.write",
         payload: { session_id: "session:1", block_id: "block:2" },
     });
@@ -1642,4 +1632,167 @@ describe("the tabs of the app", () => {
 
         expect(methods(server)).not.toContain("session.attach");
     }, 30_000);
+});
+
+describe("access control", () => {
+    test("locks every route and the browser module explicitly to owner", () => {
+        const server = serve();
+        const fake = module(server);
+
+        expect(fake.routes.length).toBeGreaterThan(0);
+
+        for (const route of fake.routes) {
+            expect(fake.routeAccess.get(route)).toBe("owner");
+        }
+
+        expect(fake.clients).toEqual(["rex"]);
+        expect(fake.clientAccess.get("rex")).toBe("owner");
+    });
+
+    test("supports split below and closing a split pane via DELETE", async () => {
+        const server = serve();
+        const fake = module(server);
+        const first = await open(fake, server);
+
+        server.requests.length = 0;
+
+        const split = await fake.call<{ terminal: Summary; panes: Array<{ block: string }> }>({
+            method: "POST",
+            path: "terminals/:id/panes",
+            params: { id: first.terminal.id },
+            body: { direction: "below" },
+        });
+
+        const createCall = server.requests.find((each) => each.method === "session.new_split");
+        expect(createCall?.payload).toMatchObject({ direction: "vertical", side: "after" });
+        expect(split.panes.length).toBeGreaterThanOrEqual(2);
+
+        server.requests.length = 0;
+
+        const closed = await fake.call<{ ok: boolean; panes: Array<{ block: string }> }>({
+            method: "DELETE",
+            path: "terminals/:id/panes/:block",
+            params: { id: first.terminal.id, block: split.terminal.block },
+        });
+
+        expect(closed.ok).toBe(true);
+        expect(methods(server)).toContain("block.close");
+    });
+
+    test("forwards OSC 7501 blocked/error/done status into Pi Pocket notices and /rex command works", async () => {
+        expect(parseOsc7501("status=blocked;msg=Needs password")).toEqual({ status: "blocked", detail: "Needs password" });
+        expect(parseOsc7501('{"status":"done","message":"Build finished"}')).toEqual({ status: "done", detail: "Build finished" });
+
+        const server = serve({ screen: "hello from rex" });
+        const fake = module(server);
+        await open(fake, server);
+
+        server.push(new TextEncoder().encode('\u001b_rex1;7;{"type":"resize"}\u001b\\'));
+        server.push(new TextEncoder().encode("\u001b]7501;status=blocked;msg=Waiting for sudo\u0007"));
+
+        await fake.waitFor("status", (each: { status?: string }) => each.status === "blocked");
+        expect(fake.notices.some((n) => n.level === "warning" && n.message.includes("Waiting for sudo"))).toBe(true);
+
+        const listCmd = fake.commands.get("rex-list");
+        const readCmd = fake.commands.get("rex-read");
+        const sendCmd = fake.commands.get("rex-send");
+        expect(listCmd?.scope).toBe("global");
+        expect(readCmd?.scope).toBe("global");
+        expect(sendCmd?.scope).toBe("global");
+
+        const listed = (await listCmd?.handler("", { conversationId: 7 })) as { type: string; output: string };
+        expect(listed.type).toBe("card");
+        expect(listed.output).toContain("Pi Pocket");
+
+        const read = (await readCmd?.handler("", { conversationId: 7 })) as { type: string; output: string };
+        expect(read.type).toBe("card");
+        expect(read.output).toContain("hello from rex");
+
+        server.requests.length = 0;
+        const sent = (await sendCmd?.handler("echo hi", { conversationId: 7 })) as { type: string };
+        expect(sent.type).toBe("toast");
+        expect(server.requests.at(-1)).toMatchObject({
+            method: "com.superlogical.terminal.write",
+            payload: { args: { data: "echo hi\r" } },
+        });
+    });
+
+    test("normalizes trailing empty rows in VT snapshots so the cursor stays on the prompt", () => {
+        // Fresh prompt on row 1 in a 63-row Rex viewport rendered into a shorter 40-row browser viewport.
+        const fresh = `prompt > ${"\r\n".repeat(62)}\u001b[1;10H`;
+        expect(normalizeVtSnapshot(fresh, 40)).toBe("prompt > \u001b[10G");
+
+        // Scrollback + cleared screen: prompt on line 101 followed by 62 blank rows and CUP row 1.
+        const cleared = `${Array.from({ length: 100 }, (_, i) => `old ${i}`).join("\r\n")}\r\nprompt > ${"\r\n".repeat(62)}\u001b[1;10H`;
+        const normCleared = normalizeVtSnapshot(cleared, 40);
+        expect(normCleared.endsWith("prompt > \u001b[10G")).toBe(true);
+        expect(normCleared.split("\r\n").length).toBe(101);
+
+        // Multi-line content where cursor is 1 row above the bottom line within targetRows.
+        const multi = `line 1\r\nline 2\r\nstatus${"\r\n".repeat(20)}\u001b[2;7H`;
+        expect(normalizeVtSnapshot(multi, 24)).toBe("line 1\r\nline 2\r\nstatus\u001b[1A\u001b[7G");
+
+        // Alt-screen TUI (e.g. crush) in a 63-row Rex viewport rendered into a 45-row browser:
+        // cursor at row 58, col 6 (4 rows above last non-empty row 62) must move up 4 rows.
+        const crushLines = Array.from({ length: 62 }, (_, i) => (i === 57 ? " !  Go crazy" : `row ${i + 1}`));
+        const crush = `\u001b[?1049h${crushLines.join("\r\n")}\r\n\u001b[58;6H`;
+        const normCrush = normalizeVtSnapshot(crush, 45);
+        expect(normCrush.endsWith("row 62\u001b[4A\u001b[6G")).toBe(true);
+
+        // No trailing empty rows on normal screen: pass through unchanged.
+        const full = "row 1\r\nrow 2\u001b[2;6H";
+        expect(normalizeVtSnapshot(full, 24)).toBe(full);
+    });
+
+    test("extracts Rex split layout tree and falls back cleanly when absent", () => {
+        const tree = layoutOfWindow(
+            {
+                window_id: "w1",
+                layers: [
+                    {
+                        kind: "tiled",
+                        layout: {
+                            split: {
+                                direction: "horizontal",
+                                ratio: 0.4,
+                                before: { block_id: "b1" },
+                                after: {
+                                    split: {
+                                        direction: "vertical",
+                                        ratio: 0.6,
+                                        before: { block_id: "b2" },
+                                        after: { block_id: "b3" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                ],
+            },
+            ["b1", "b2", "b3"],
+        );
+
+        expect(tree).toEqual({
+            type: "split",
+            direction: "horizontal",
+            ratio: 0.4,
+            before: { type: "leaf", block: "b1" },
+            after: {
+                type: "split",
+                direction: "vertical",
+                ratio: 0.6,
+                before: { type: "leaf", block: "b2" },
+                after: { type: "leaf", block: "b3" },
+            },
+        });
+
+        const fallback = layoutOfWindow({ window_id: "w2", layers: [] }, ["b1", "b2"]);
+        expect(fallback).toEqual({
+            type: "split",
+            direction: "horizontal",
+            ratio: 0.5,
+            before: { type: "leaf", block: "b1" },
+            after: { type: "leaf", block: "b2" },
+        });
+    });
 });

@@ -33,14 +33,19 @@ export interface FakeWeb {
      */
     host: {
         on(event: string, listener: (data: never) => unknown): () => void;
+        notice(level: string, message: string, conversationId?: number): void;
     };
+    notices: Array<{ level: string; message: string; conversationId?: number }>;
+    commands: Map<string, { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }>;
     /** Sends an app event to the module, as Pi Pocket does after the change is stored. */
     emit(event: string, data: unknown): void;
     /** The sessions that `sessions()` gives the module: a test changes it as the app would. */
     sessions: Session[];
     sent: Sent[];
     routes: string[];
+    routeAccess: Map<string, string | undefined>;
     clients: string[];
+    clientAccess: Map<string, string | undefined>;
     settings: unknown[];
     get disposed(): boolean;
     dispose(): Promise<void>;
@@ -55,8 +60,12 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     const handlers = new Map<string, (request: unknown) => unknown>();
     const sent: Sent[] = [];
     const routes: string[] = [];
+    const routeAccess = new Map<string, string | undefined>();
     const clients: string[] = [];
+    const clientAccess = new Map<string, string | undefined>();
     const settings: unknown[] = [];
+    const notices: Array<{ level: string; message: string; conversationId?: number }> = [];
+    const commands = new Map<string, { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }>();
     const dispose: Array<() => unknown> = [];
     const state: { disposed: boolean } = { disposed: false };
     const sessions: Session[] = [...(options.sessions ?? [])];
@@ -66,8 +75,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     const web = {
         api: 2,
         module: "rex",
-        route(method: string, path: string, handle: (request: unknown) => unknown) {
+        route(method: string, path: string, handle: (request: unknown) => unknown, routeOptions?: { access?: string }) {
             routes.push(`${method} ${path}`);
+            routeAccess.set(`${method} ${path}`, routeOptions?.access);
             handlers.set(`${method} ${path}`, handle);
 
             return {
@@ -77,8 +87,17 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
                 },
             };
         },
-        client(entry: string) {
+        client(entry: string, clientOptions?: { access?: string }) {
             clients.push(entry);
+            clientAccess.set(entry, clientOptions?.access);
+        },
+        command(name: string, spec: { scope: string; handler: (args: string, ctx: unknown) => Promise<unknown> | unknown }) {
+            if (!/^[a-z][a-z0-9_-]{0,63}$/.test(name) || !name.includes("-")) {
+                throw new Error(
+                    `web.command: ${name}: a name is up to 64 lowercase letters, digits, - and _, starting with a letter, with at least one -`,
+                );
+            }
+            commands.set(name, spec);
         },
         settings(fields: unknown[]) {
             settings.push(...fields);
@@ -162,6 +181,9 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
 
             return () => set.delete(listener);
         },
+        notice(level: string, message: string, conversationId?: number) {
+            notices.push({ level, message, conversationId });
+        },
     };
 
     function emit(event: string, data: unknown): void {
@@ -171,11 +193,15 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     return {
         web,
         host,
+        notices,
+        commands,
         emit,
         sessions,
         sent,
         routes,
+        routeAccess,
         clients,
+        clientAccess,
         settings,
         get disposed() {
             return state.disposed;
@@ -189,29 +215,23 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     };
 }
 
-/** A frame as the module sends it. */
-export interface FrameEvent {
+/** A raw VT data event as the module sends it over SSE. */
+export interface DataEvent {
     id: string;
-    frame: {
-        seq: number;
-        full: boolean;
-        cols: number;
-        rows: number;
-        title: string;
-        cursor: { x: number; y: number; visible: boolean };
-        alt: boolean;
-        scroll: { scrollback: number };
-        lines: Array<{ y: number; runs: Array<[string, string, string, number]> }>;
-    };
+    seq: number;
+    data: string;
+    title: string;
 }
 
-/** The words on a frame's rows, joined by lines: what a person would read. */
-export function textOf(frame: FrameEvent["frame"]): string {
-    const rows: string[] = [];
+/** A terminal snapshot returned on open or re-sync. */
+export interface SnapshotData {
+    seq: number;
+    cols: number;
+    rows: number;
+    data: string;
+}
 
-    for (const line of frame.lines) {
-        rows[line.y] = line.runs.map((run) => run[0]).join("");
-    }
-
-    return rows.map((row) => (row ?? "").replace(/\s+$/, "")).join("\n").replace(/\n+$/, "");
+/** Decodes a base64 VT payload from a snapshot or data event into UTF-8 text. */
+export function decodeBase64(data: string): string {
+    return Buffer.from(data, "base64").toString("utf8");
 }

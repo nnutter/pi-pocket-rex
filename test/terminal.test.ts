@@ -7,6 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { visibleHeight } from "../extensions/rex/terminal.js";
+import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
     test("is the whole box when the window is not covered", () => {
@@ -28,5 +29,33 @@ describe("the part of a box that is in sight", () => {
 
     test("keeps a box that fits inside the part that is left, and no more", () => {
         expect(visibleHeight({ top: 100, bottom: 300 }, { top: 0, height: 800 })).toBe(200);
+    });
+});
+
+describe("rex-terminal helpers", () => {
+    test("filters terminal query auto-replies while passing normal input", () => {
+        expect(isTerminalReply("\x1b[21;1R")).toBe(true);
+        expect(isTerminalReply("\x1b[?1;2c")).toBe(true);
+        expect(isTerminalReply("\x1b[>0;276;0c")).toBe(true);
+        expect(isTerminalReply("\x1b[0n")).toBe(true);
+        expect(isTerminalReply("\x1b]11;rgb:1414/1414/1616\x1b\\")).toBe(true);
+
+        expect(isTerminalReply("ls -la\r")).toBe(false);
+        expect(isTerminalReply("\x1b[A")).toBe(false);
+        expect(isTerminalReply("\x1b[<0;12;5M")).toBe(false);
+        expect(isTerminalReply("\x03")).toBe(false);
+    });
+
+    test("decodes base64 VT payloads into Uint8Array", () => {
+        const bytes = decodeBase64Bytes(Buffer.from("hello\r\n", "utf8").toString("base64"));
+
+        expect(new TextDecoder().decode(bytes)).toBe("hello\r\n");
+        expect(decodeBase64Bytes("").length).toBe(0);
+    });
+
+    test("clamps font sizes into a readable mobile/desktop range", () => {
+        expect(clampFontSize(4)).toBe(9);
+        expect(clampFontSize(14.6)).toBe(15);
+        expect(clampFontSize(40)).toBe(28);
     });
 });

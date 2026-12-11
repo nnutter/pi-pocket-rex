@@ -47,7 +47,7 @@ function module(server: FakeRex, settings: Record<string, string> = {}): FakeWeb
     states.push(state);
 
     const fake = fakeWeb({
-        settings: { local: server.url, runtime: join(root, "src"), ...settings },
+        settings: { local: server.url, ...settings },
         sessions: [{ id: 7, cwd: root, title: "Here", archived: false, updatedAt: 0 }],
     });
 
@@ -56,19 +56,6 @@ function module(server: FakeRex, settings: Record<string, string> = {}): FakeWeb
 
     return fake;
 }
-
-test("says what to install when the runtime folder is not there", async () => {
-    const server = serve();
-    const fake = module(server, { runtime: "/nonexistent-rex-runtime" });
-
-    await expect(
-        fake.call({
-            method: "POST",
-            path: "terminals",
-            body: { host: server.url, session: "session:1", conversation: 7, cols: 40, rows: 6 },
-        }),
-    ).rejects.toMatchObject({ status: 503 });
-});
 
 test("refuses a machine that the list does not have", async () => {
     const fake = module(serve());

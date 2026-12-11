@@ -19,9 +19,15 @@ export const FILES = [
     "rex.ts",
     "_rex-client.ts",
     "rex/index.js",
+    "rex/rex-terminal.js",
     "rex/terminal.js",
     "rex/picker.js",
     "rex/terminal.css",
+    "rex/xterm.js",
+    "rex/xterm-fit.js",
+    "rex/xterm-web-links.js",
+    "rex/xterm-webgl.js",
+    "rex/xterm.css",
 ];
 
 export const commit = (): string =>
@@ -35,8 +41,8 @@ const entry = {
     name: "rex",
     title: "Rex",
     description:
-        "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, the way Rex's own picker does, and work in its terminal from your phone or a laptop. Ghostty's own engine (libghostty-vt) draws the screen, so an editor's cursor shapes, its icons, and its clipboard work. It needs Bun, a Rex server, and a runtime folder of its own, ~/.pi-pocket/rex.",
-    tags: ["terminal", "shell", "pty", "rex", "ghostty", "neovim", "editor"],
+        "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
+    tags: ["terminal", "shell", "pty", "rex", "xterm", "neovim", "editor"],
     author: { name: "Nathan Nutter", github: "nnutter" },
     version: "0.1.0",
     source: { repo: "nnutter/pi-pocket-rex", commit: commit(), path: "extensions" },

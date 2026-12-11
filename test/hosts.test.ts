@@ -61,7 +61,11 @@ interface HostRow {
     online: boolean;
     error?: string;
     address: string;
-    sessions: Array<{ id: string; label: string; windows: Array<{ id: string; label: string; block: string }> }>;
+    sessions: Array<{
+        id: string;
+        label: string;
+        windows: Array<{ id: string; label: string; block: string; panes: Array<{ block: string; label: string }> }>;
+    }>;
 }
 
 async function hosts(fake: FakeWeb): Promise<HostRow[]> {
@@ -110,9 +114,13 @@ test("lists the windows of a session, with the shell that each one holds", async
             id: "session:1",
             label: "Pi Pocket",
             windows: [
-                // A window that this module did not make carries the name that the program in it gives itself.
-                { id: "window:1", label: "vim README.md", block: "block:1" },
-                { id: "window:2", label: "notes", block: "" },
+                {
+                    id: "window:1",
+                    label: "Here",
+                    block: "block:1",
+                    panes: [{ block: "block:1", label: "vim README.md" }],
+                },
+                { id: "window:2", label: "notes", block: "", panes: [] },
             ],
         },
     ]);
@@ -145,7 +153,9 @@ test("names a window that this module made after its conversation", async () => 
 
     const rows = await hosts(fake);
 
-    expect(rows[0]!.sessions[0]!.windows).toEqual([{ id: "window:1", label: "Here", block: "block:1" }]);
+    expect(rows[0]!.sessions[0]!.windows).toEqual([
+        { id: "window:1", label: "Here", block: "block:1", panes: [{ block: "block:1", label: "Here" }] },
+    ]);
 });
 
 test("lists each pane of a window, not one shell per window", async () => {
@@ -186,10 +196,17 @@ test("lists each pane of a window, not one shell per window", async () => {
 
     const rows = await hosts(fake);
 
-    // One row per pane, each with the label of its block: a pane that this module made carries that label.
+    // One window row containing all of its panes in session > window > pane order.
     expect(rows[0]!.sessions[0]!.windows).toEqual([
-        { id: "window:1", label: "Here", block: "block:1" },
-        { id: "window:1", label: "Here 2", block: "block:2" },
+        {
+            id: "window:1",
+            label: "Here",
+            block: "block:1",
+            panes: [
+                { block: "block:1", label: "Here" },
+                { block: "block:2", label: "Here 2" },
+            ],
+        },
     ]);
 });
 
@@ -215,8 +232,15 @@ test("lists each pane of a window that this module did not make, by what runs in
     const rows = await hosts(fake);
 
     expect(rows[0]!.sessions[0]!.windows).toEqual([
-        { id: "window:2", label: "vim README.md", block: "block:2" },
-        { id: "window:2", label: "vim README.md", block: "block:3" },
+        {
+            id: "window:2",
+            label: "Their own",
+            block: "block:2",
+            panes: [
+                { block: "block:2", label: "vim README.md" },
+                { block: "block:3", label: "vim README.md" },
+            ],
+        },
     ]);
 });
 
@@ -233,6 +257,110 @@ test("adds the hosts that this machine's server knows, with their own labels and
     expect(rows.map((row) => row.label)).toEqual([expect.any(String), "work"]);
     expect(rows[1]).toMatchObject({ icon: "macbook", online: true });
     expect(rows[1]!.sessions).toEqual([{ id: "session:2", label: "calm-pine", windows: [] }]);
+});
+
+test("creates a brand-new Rex session when newSession is true", async () => {
+    const local = serve({ sessions: [{ session_id: "session:1", label: "Pi Pocket" }] });
+    const fake = module({ local: local.url });
+
+    const created = await fake.call<{ host: string; session: string; window: string; block: string }>({
+        method: "POST",
+        path: "sessions",
+        body: { newSession: true, label: "my-new-session" },
+    });
+
+    expect(created.session).not.toBe("session:1");
+    expect(created.block).not.toBe("");
+    expect(local.requests.some((r) => r.method === "session.create")).toBe(true);
+});
+
+test("renames a session, window, or pane via POST /rename", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:1",
+                    label: "Here",
+                    blocks: [{ block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" }],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
+    const fake = module({ local: local.url });
+
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "session", session: "session:1", label: "work" },
+    });
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "window", session: "session:1", window: "window:1", label: "editor" },
+    });
+    await fake.call({
+        method: "POST",
+        path: "rename",
+        body: { host: local.url, kind: "pane", session: "session:1", block: "block:1", label: "logs" },
+    });
+
+    expect(local.requests.find((r) => r.method === "session.set_label")?.payload).toEqual({
+        session_id: "session:1",
+        label: "work",
+    });
+    expect(local.requests.find((r) => r.method === "session.set_window_label")?.payload).toEqual({
+        session_id: "session:1",
+        window_id: "window:1",
+        label: "editor",
+    });
+    expect(local.requests.find((r) => r.method === "session.set_block_label")?.payload).toEqual({
+        session_id: "session:1",
+        block_id: "block:1",
+        label: "logs",
+    });
+
+    // Subsequent GET /hosts must return the renamed session, window, and pane labels (not the old shell title).
+    const after = await hosts(fake);
+    expect(after[0]!.sessions[0]).toEqual({
+        id: "session:1",
+        label: "work",
+        windows: [
+            {
+                id: "window:1",
+                label: "editor",
+                block: "block:1",
+                panes: [{ block: "block:1", label: "logs" }],
+            },
+        ],
+    });
+});
+
+test("preserves custom Rex block labels across reloads", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: {
+            "session:1": [
+                {
+                    window_id: "window:1",
+                    label: "Pi Pocket",
+                    blocks: [
+                        { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "foo" },
+                        { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "shell" },
+                    ],
+                },
+            ],
+        },
+        title: "vim README.md",
+    });
+    const fake = module({ local: local.url });
+
+    const rows = await hosts(fake);
+    expect(rows[0]!.sessions[0]!.windows[0]!.panes).toEqual([
+        { block: "block:1", label: "foo" },
+        { block: "block:2", label: "vim README.md" },
+    ]);
 });
 
 test("adds the hosts that the settings name, with the label before the equals sign", async () => {

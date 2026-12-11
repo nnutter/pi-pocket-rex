@@ -21,14 +21,15 @@ const KEYBOARD = "M3 14h18M3 10h18M6 18h12M6 6h12";
 const STACK = "M12 3.25 20.5 7.75 12 12.25 3.5 7.75Zm0 8.2 6.2 3.3M3.5 12l8.5 4.5 8.5-4.5M3.5 16.25l8.5 4.5 8.5-4.5";
 
 /**
- * The row above a phone's keyboard, in the order that a shell and an editor reach for it: the keys that a soft keyboard
- * has not got, then the arrows, then the characters that are a second page away on it. `[label, key, character?]`.
+ * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
+ * Escape, Tab, sticky modifiers (combinable), navigation arrows, paging, and shell symbols.
+ * `[label, key, character?]`.
  */
 const KEYS = [
     ["Esc", "Escape"],
     ["Tab", "Tab"],
-    ["⇧", "Shift"],
     ["⌥", "Alt"],
+    ["⇧", "Shift"],
     ["←", "ArrowLeft"],
     ["↓", "ArrowDown"],
     ["↑", "ArrowUp"],
@@ -42,6 +43,9 @@ const KEYS = [
     ["~", "Backquote", "~"],
     ["-", "Minus", "-"],
     ["_", "Minus", "_"],
+    ["`", "Backquote", "`"],
+    ["{", "BracketLeft", "{"],
+    ["}", "BracketRight", "}"],
     ["*", "Digit8", "*"],
 ];
 
@@ -195,6 +199,134 @@ function useKeyboardRoom(pocket, root, up) {
     }, [up]);
 }
 
+/** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
+function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange }) {
+    const { html, useEffect, useRef, useState } = pocket;
+    const box = useRef(null);
+    const viewRef = useRef(null);
+    const [leafState, setLeafState] = useState({});
+
+    useEffect(() => {
+        const view = new TerminalView(pocket, {
+            container: box.current,
+            onState: (next) => {
+                setLeafState(next);
+                if (Array.isArray(next.panes) && next.layout !== undefined) {
+                    onLayoutChange?.(next);
+                }
+            },
+            onClose: () => onClosePane?.(block),
+            onActivate: () => onActivate?.(block, view),
+            target: () => ({ host: hostKey, session: sessionId, block }),
+            forgetTarget: () => {},
+        });
+
+        viewRef.current = view;
+        if (focused) onActivate?.(block, view);
+        view.open().catch(() => {});
+
+        return () => {
+            viewRef.current = null;
+            view.destroy();
+        };
+    }, [hostKey, sessionId, block]);
+
+    const activate = () => {
+        onActivate?.(block, viewRef.current);
+        viewRef.current?.focus();
+    };
+
+    return html`<div class="gt-leaf ${focused ? "is-focused" : ""}" onPointerDown=${activate}>
+        <div class="gt-leaf-head">
+            <span class="gt-leaf-title" title=${label || leafState.session || "Pane"}>
+                ${label || leafState.session || "Pane"}
+            </span>
+            <div class="gt-leaf-actions">
+                <button
+                    class="gt-leaf-btn"
+                    title="Zoom pane (tab mode)"
+                    aria-label="Zoom pane"
+                    onClick=${(event) => {
+                        event.stopPropagation();
+                        onZoom?.(block);
+                    }}
+                >
+                    ⤢
+                </button>
+                <button
+                    class="gt-leaf-btn"
+                    title=${`Close ${label || "pane"}`}
+                    aria-label=${`Close ${label || "pane"}`}
+                    onClick=${(event) => {
+                        event.stopPropagation();
+                        onClosePane?.(block);
+                    }}
+                >
+                    ×
+                </button>
+            </div>
+        </div>
+        <div class="gt-view" ref=${box}></div>
+    </div>`;
+}
+
+/** Recursively renders Rex's split tree (`horizontal` / `vertical`) with exact ratios. */
+function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange }) {
+    const { html } = pocket;
+
+    if (node === null || node === undefined) return null;
+
+    if (node.type === "leaf") {
+        return html`<${SplitLeaf}
+            key=${`${hostKey}:${sessionId}:${node.block}`}
+            pocket=${pocket}
+            hostKey=${hostKey}
+            sessionId=${sessionId}
+            block=${node.block}
+            label=${labels.get(node.block) ?? ""}
+            focused=${node.block === activeBlock}
+            onActivate=${onActivate}
+            onZoom=${onZoom}
+            onClosePane=${onClosePane}
+            onLayoutChange=${onLayoutChange}
+        />`;
+    }
+
+    const ratio = typeof node.ratio === "number" && node.ratio > 0.05 && node.ratio < 0.95 ? node.ratio : 0.5;
+    const dir = node.direction === "vertical" ? "vertical" : "horizontal";
+
+    return html`<div class="gt-split gt-split--${dir}">
+        <div class="gt-split-slot" style=${`flex: ${ratio} 1 0`}>
+            <${SplitTree}
+                node=${node.before}
+                pocket=${pocket}
+                hostKey=${hostKey}
+                sessionId=${sessionId}
+                labels=${labels}
+                activeBlock=${activeBlock}
+                onActivate=${onActivate}
+                onZoom=${onZoom}
+                onClosePane=${onClosePane}
+                onLayoutChange=${onLayoutChange}
+            />
+        </div>
+        <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
+            <${SplitTree}
+                node=${node.after}
+                pocket=${pocket}
+                hostKey=${hostKey}
+                sessionId=${sessionId}
+                labels=${labels}
+                activeBlock=${activeBlock}
+                onActivate=${onActivate}
+                onZoom=${onZoom}
+                onClosePane=${onClosePane}
+                onLayoutChange=${onLayoutChange}
+            />
+        </div>
+    </div>`;
+}
+
 function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onChoose, forgetTarget }) {
     const { html, useEffect, useRef, useState } = pocket;
 
@@ -207,6 +339,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     useKeyboardRoom(pocket, root, keyboard);
 
     const made = useRef(null);
+    const activeViewRef = useRef(null);
     const keyboardRef = useRef(false);
     // The page's way out, through a ref: a shell that ends asks the page that a person has now to close, and not the one
     // that the first drawing of the page was made with.
@@ -218,8 +351,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
 
     keyboardRef.current = keyboard;
 
-    /** The view of this page's shell. */
-    const view = () => made.current;
+    const panes = Array.isArray(state.panes) ? state.panes : [];
+    const hasSplits = panes.length > 1 && state.layout != null && state.hostKey && state.sessionId;
+    const [zoomed, setZoomed] = useState(false);
+    const [activeBlock, setActiveBlock] = useState("");
+    const splitMode = hasSplits && !zoomed;
+
+    /** The view of whichever pane currently has focus (active split leaf in split mode, or the single view in zoomed/single mode). */
+    const view = () => (splitMode ? (activeViewRef.current ?? made.current) : made.current);
 
     // A panel shows only in a session, so a terminal with no session has one surface, and no button to leave it by. The
     // button's act is the module's: it moves the terminal to the other surface, which draws the same shell.
@@ -227,13 +366,65 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     const switchSurface = () => onSwitch(surface);
 
     const restart = () => void view()?.restart();
-    const newPane = () => void view()?.newPane();
-    const showPane = (block) => () => void view()?.switchPane(block);
+    const newPaneRight = () => void view()?.newPane("right");
+    const newPaneBelow = () => void view()?.newPane("below");
+    const showPane = (block) => () => {
+        setActiveBlock(block);
+        void made.current?.switchPane(block);
+    };
+    const closePane = (block) => () => void view()?.closePane(block);
+    const [switcherOpen, setSwitcherOpen] = useState(false);
+
+    const handleActivateLeaf = (block, leafView) => {
+        setActiveBlock(block);
+        if (leafView) activeViewRef.current = leafView;
+        if (state.hostKey && state.sessionId) {
+            globalThis.localStorage?.setItem(
+                targetKeyOf(pocket),
+                JSON.stringify({ host: state.hostKey, session: state.sessionId, block }),
+            );
+        }
+    };
+
+    const handleZoomBlock = (block) => {
+        if (block && state.hostKey && state.sessionId) {
+            globalThis.localStorage?.setItem(
+                targetKeyOf(pocket),
+                JSON.stringify({ host: state.hostKey, session: state.sessionId, block }),
+            );
+        }
+        setActiveBlock(block);
+        setZoomed(true);
+        void made.current?.switchTarget();
+    };
+
+    const toggleZoom = () => {
+        if (zoomed) {
+            setZoomed(false);
+        } else {
+            handleZoomBlock(activeBlock || state.pane || panes[0]?.block || "");
+        }
+    };
+
+    const handleLeafLayoutChange = (next) => {
+        setState((prev) => ({
+            ...prev,
+            panes: next.panes ?? prev.panes,
+            layout: next.layout ?? prev.layout,
+            zoomed: next.zoomed ?? prev.zoomed,
+            flash: next.flash ?? prev.flash,
+            armed: next.armed ?? prev.armed,
+        }));
+    };
 
     useEffect(() => {
         const view = new TerminalView(pocket, {
             container: box.current,
-            onState: setState,
+            onState: (next) => {
+                setState(next);
+                if (next.pane) setActiveBlock((prev) => prev || next.pane);
+                if (typeof next.zoomed === "string" && next.zoomed !== "") setZoomed(true);
+            },
             onClose: () => closeNow.current(),
             keyboardUp: () => keyboardRef.current,
             target: () => target(),
@@ -247,6 +438,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
 
         return () => {
             made.current = null;
+            activeViewRef.current = null;
             setOpen(null);
 
             // This page is the window of the shell: what a person comes back to keeps running, and the view of it goes.
@@ -314,8 +506,12 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     // page. The button shows the surface that a tap gives, and says it in its title.
     const PANEL = "M10.25 2.25h1.5v11.5h-1.5z";
     const PAGE = "M2.25 4.75h11.5v1.5H2.25z";
-    // A window split in two: a new pane to the right of the pane that is shown.
+    // A window split in two: right (vertical divider) or below (horizontal divider).
     const SPLIT = "M2.25 2.25h4.5v11.5h-4.5zm7 0h4.5v11.5h-4.5z";
+    const SPLIT_BELOW = "M2.25 2.25h11.5v4.5H2.25zm0 7h11.5v4.5H2.25z";
+    // Zoom / unzoom icon for switching between split panes and zoomed tab mode.
+    const ZOOM_IN = "M2 2h4.5v1.5H3.5v3H2V2Zm7.5 0H14v4.5h-1.5v-3h-3V2ZM2 9.5h1.5v3h3V14H2V9.5Zm10.5 0H14V14H9.5v-1.5h3v-3Z";
+    const ZOOM_OUT = "M5.5 2H7v5H2V5.5h3.5V2Zm3.5 0h1.5v3.5H14V7H9V2ZM2 9h5v5H5.5v-3.5H2V9Zm7 0h5v1.5h-3.5V14H9V9Z";
 
     const button = (label, title, run, extra = "") => {
         // One press, one action: the press and the click that may follow it share the one guard.
@@ -342,19 +538,33 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
             view()?.arm(name);
         });
 
-    const pane = (row) => {
+    const pane = (row, canClose) => {
         const go = once(showPane(row.block));
+        const kill = once(closePane(row.block));
 
-        return html`<button
-            class="gt-pane ${row.block === state.pane ? "is-current" : ""}"
-            title=${row.label}
-            aria-label=${row.label}
-            aria-current=${row.block === state.pane ? "true" : undefined}
-            onPointerDown=${go}
-            onClick=${go}
-        >
-            ${row.label === "" ? "Pane" : row.label}
-        </button>`;
+        return html`<span class="gt-pane-pill ${row.block === state.pane ? "is-current" : ""}">
+            <button
+                class="gt-pane"
+                title=${row.label}
+                aria-label=${row.label}
+                aria-current=${row.block === state.pane ? "true" : undefined}
+                onPointerDown=${go}
+                onClick=${go}
+            >
+                ${row.label === "" ? "Pane" : row.label}
+            </button>
+            ${canClose
+                ? html`<button
+                      class="gt-pane-x"
+                      title=${`Close ${row.label || "pane"}`}
+                      aria-label=${`Close ${row.label || "pane"}`}
+                      onPointerDown=${kill}
+                      onClick=${kill}
+                  >
+                      ×
+                  </button>`
+                : null}
+        </span>`;
     };
 
     // The round Control of the row, and the round key that puts the keyboard away, which asks for nothing back.
@@ -366,23 +576,79 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
         putRowAway();
     };
 
-    return html`<div class="gt-page" ref=${root}>
+    const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+    const [showTouchBar, setShowTouchBar] = useState(false);
+    const showAccessory = keyboard || showTouchBar;
+    const pasteClip = once(() => void view()?.pasteFromClipboard());
+
+    const statusClass = state.connecting
+        ? "is-connecting"
+        : state.alive === false
+          ? "is-ended"
+          : "is-alive";
+
+    const pickInPlace = (host, win) => {
+        globalThis.localStorage?.setItem(
+            targetKeyOf(pocket),
+            JSON.stringify(win === undefined ? { host: host.key } : { host: host.key, session: win.session, block: win.block }),
+        );
+        setSwitcherOpen(false);
+        void view()?.switchTarget();
+    };
+
+    const pickOwnInPlace = () => {
+        globalThis.localStorage?.removeItem(targetKeyOf(pocket));
+        setSwitcherOpen(false);
+        void view()?.switchTarget();
+    };
+
+    return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
         <div class="gt-bar">
-            ${state.flash ? html`<span class="gt-flash small muted">${state.flash}</span>` : null}
             <div class="gt-actions">
                 ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
-                ${button(icon(SPLIT), "New pane", newPane, "gt-pane")}
-                ${button(icon(SESSION_ICON), "Another session", onChoose, "gt-sessions")}
+                ${button(icon(SPLIT), "Split right", newPaneRight, "gt-pane-new")}
+                ${button(icon(SPLIT_BELOW), "Split below", newPaneBelow, "gt-pane-new")}
+                ${hasSplits
+                    ? button(
+                          icon(zoomed ? ZOOM_OUT : ZOOM_IN),
+                          zoomed ? "Show split panes" : "Zoom pane (tab mode)",
+                          toggleZoom,
+                          `gt-zoom ${zoomed ? "is-active" : ""}`,
+                      )
+                    : null}
             </div>
-            ${state.session
-                ? html`<span class="gt-where muted small" title=${[state.host, state.session].filter(Boolean).join(" · ")}>
-                      ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host &&
-                      state.session
-                          ? " · "
-                          : ""}${state.session}
-                  </span>`
-                : null}
+            <button
+                class="gt-where-btn"
+                title=${[state.host, state.session].filter(Boolean).join(" · ") || "Switch session"}
+                onClick=${() => setSwitcherOpen((prev) => !prev)}
+            >
+                <span class="gt-status-dot ${statusClass}" aria-hidden="true"></span>
+                <span class="gt-where-text">
+                    ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host &&
+                    state.session
+                        ? " · "
+                        : ""}${state.session || (state.connecting ? "Connecting…" : "Terminal")}
+                </span>
+                <span class="gt-where-caret" aria-hidden="true">${switcherOpen ? "▴" : "▾"}</span>
+            </button>
+            ${state.flash ? html`<span class="gt-flash small muted">${state.flash}</span>` : null}
             <div class="gt-actions">
+                ${isTouch
+                    ? button(
+                          html`<${pocket.Icon} path=${KEYBOARD} size=${16} />`,
+                          showAccessory ? "Hide key bar" : "Show key bar",
+                          () => {
+                              if (keyboard) {
+                                  view()?.blur();
+                                  putRowAway();
+                                  setShowTouchBar(false);
+                              } else {
+                                  setShowTouchBar((prev) => !prev);
+                              }
+                          },
+                          `gt-kb-toggle ${showAccessory ? "is-active" : ""}`,
+                      )
+                    : null}
                 ${other
                     ? button(
                           icon(FRAME, surface === "panel" ? PAGE : PANEL),
@@ -395,13 +661,40 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 ${button(icon(OVER_PLUS, GLASS_OVER), "Larger text", () => view()?.setFont(1), "gt-font")}
             </div>
         </div>
-        ${Array.isArray(state.panes) && state.panes.length > 1
+        ${panes.length > 1 && !splitMode
             ? html`<div class="gt-switcher" role="tablist" aria-label="Panes">
-                  ${state.panes.map((row) => pane(row))}
+                  ${panes.map((row) => pane(row, panes.length > 1))}
               </div>`
             : null}
         <div class="gt-panes">
-            <div class="gt-view" ref=${box}></div>
+            <div class="gt-view ${splitMode ? "gt-hidden" : ""}" ref=${box}></div>
+            ${splitMode
+                ? html`<${SplitTree}
+                      node=${state.layout}
+                      pocket=${pocket}
+                      hostKey=${state.hostKey}
+                      sessionId=${state.sessionId}
+                      labels=${new Map(panes.map((row) => [row.block, row.label]))}
+                      activeBlock=${activeBlock || state.pane}
+                      onActivate=${handleActivateLeaf}
+                      onZoom=${handleZoomBlock}
+                      onClosePane=${(block) => void view()?.closePane(block)}
+                      onLayoutChange=${handleLeafLayoutChange}
+                  />`
+                : null}
+            ${switcherOpen
+                ? html`<div class="gt-sheet-backdrop" onClick=${() => setSwitcherOpen(false)}>
+                      <div class="gt-sheet" role="dialog" aria-label="Switch Rex session" onClick=${(event) => event.stopPropagation()}>
+                          <div class="gt-sheet-head">
+                              <span class="gt-sheet-title">Switch session or pane</span>
+                              <button class="button gt-small" aria-label="Close" onClick=${() => setSwitcherOpen(false)}>×</button>
+                          </div>
+                          <div class="gt-sheet-body">
+                              <${PickerPage} pocket=${pocket} onOpen=${pickInPlace} onOpenOwn=${pickOwnInPlace} />
+                          </div>
+                      </div>
+                  </div>`
+                : null}
             ${state.error
                 ? html`<div class="gt-note">
                       <span class="error-box">${state.error}</span>
@@ -424,8 +717,8 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                 : null}
             ${state.notice ? html`<div class="gt-note muted small">${state.notice}</div>` : null}
         </div>
-        ${keyboard
-            ? html`<div class="gt-keys">
+        ${showAccessory
+            ? html`<div class="gt-keys" role="toolbar" aria-label="Terminal keys">
                   <button
                       class="gt-key gt-round ${armed.ctrl ? "gt-key-on" : ""}"
                       aria-pressed=${armed.ctrl ? "true" : "false"}
@@ -436,11 +729,20 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                       ⌃
                   </button>
                   <div class="gt-keyrow">
+                      <button
+                          class="gt-key gt-key-paste"
+                          title="Paste from clipboard"
+                          onPointerDown=${pasteClip}
+                          onClick=${pasteClip}
+                      >
+                          Paste
+                      </button>
                       ${KEYS.map(([label, key, text]) => {
                           const run = key === "Shift" || key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
 
                           return html`<button
                                   class="gt-key ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
+                                  aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
                                   title=${label}
                                   onPointerDown=${run}
                                   onClick=${run}
@@ -452,8 +754,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                   <button
                       class="gt-key gt-round"
                       title="Put the keyboard away"
-                      onPointerDown=${away}
-                      onClick=${away}
+                      onPointerDown=${(event) => {
+                          setShowTouchBar(false);
+                          away(event);
+                      }}
+                      onClick=${(event) => {
+                          setShowTouchBar(false);
+                          away(event);
+                      }}
                   >
                       <${pocket.Icon} path=${KEYBOARD} size=${18} />
                   </button>
@@ -592,6 +900,7 @@ export default function setup(pocket) {
     const AsPanel = ({ close }) => html`<${Terminal} close=${close} surface="panel" />`;
     const AsPage = ({ close }) => html`<${Terminal} close=${close} surface="page" />`;
 
+    pocket.style("xterm.css");
     pocket.style("terminal.css");
 
     if (canPanel) {
@@ -627,13 +936,13 @@ export default function setup(pocket) {
         return html`<${PickerPage} pocket=${pocket} onOpen=${open} onOpenOwn=${openOwn} />`;
     }
 
-    pocket.page({ id: "sessions", title: "Rex sessions", component: Sessions });
-    pocket.rail({ id: "sessions", title: "Rex sessions", iconPath: STACK, page: "sessions" });
+    pocket.page({ id: "sessions", title: "Rex", component: Sessions });
+    pocket.rail({ id: "sessions", title: "Rex", iconPath: PROMPT, page: "sessions" });
     pocket.launcher({
         id: "sessions",
-        label: "Rex sessions",
+        label: "Rex",
         detail: "every machine that Rex can reach, and the sessions under each",
-        iconPath: STACK,
+        iconPath: PROMPT,
         page: "sessions",
     });
 

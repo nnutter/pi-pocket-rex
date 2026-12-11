@@ -2,49 +2,32 @@
  * Rex: a real terminal in Pi Pocket, hosted by a Rex session on this machine or another.
  *
  * The shell is not this module's. It lives in a Rex terminal block, where Rex keeps it and where a person can also reach
- * it from Rex's own app. This module is the middle: it opens the block's data connection, hands the bytes to a Bun
- * process that draws them with Ghostty's engine (`rex-host.ts`, in its runtime folder), and sends the page's keys and
- * text back as the events that the block takes.
- *
- * Pi Pocket runs on Node, and `libghostty-vt` needs Bun's FFI, so the two processes talk in JSON lines: commands on
- * stdin, frames on stdout. The internet between them and Rex is the part that a dropped connection is resumed from.
+ * it from Rex's own app. This module bridges Rex's control and data WebSockets into Pi Pocket's owner-only HTTP routes
+ * and SSE stream: filtered raw VT bytes flow straight to the browser's `xterm.js` terminal, and keys, text, pastes,
+ * focus, and resizes flow back to Rex.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import {
     RexCallError,
     RexClient,
     RexStream,
     RexMessageFilter,
     type RexBlock,
+    type RexLayoutNode,
     type RexView,
     type RexWindow,
 } from "./_rex-client.ts";
 import type { Host, Web, WebRequest, WebSession } from "./_pocket.d.ts";
 
-/**
- * A piece of a row that shares a look: `[text, foreground, background, flags, columns]`. An empty color is the default,
- * and `columns` is how many cells the text covers.
- */
-type Run = [text: string, fg: string, bg: string, flags: number, columns: number];
-
-/** The cursor as the running program asked for it: DECSCUSR's shape, and whether it blinks. */
-type CursorShape = "block" | "underline" | "bar";
-
-/** What the browser needs to draw the screen. Only the rows in `lines` are new since the frame before. */
-interface Frame {
+/** Initial or re-sync terminal state sent to the browser as base64-encoded VT bytes. */
+interface Snapshot {
     seq: number;
-    full: boolean;
     cols: number;
     rows: number;
-    title: string;
-    cursor: { x: number; y: number; visible: boolean; shape: CursorShape; blink: boolean };
-    alt: boolean;
-    scroll: { scrollback: number };
-    lines: Array<{ y: number; runs: Run[] }>;
+    data: string;
 }
 
 /** The block creator that every shell in Rex belongs to. */
@@ -67,8 +50,11 @@ const KEEP_ENDED_MS = 15 * 60_000;
 /** How long the name that a shell gives itself is kept, before Rex is asked for it again. */
 const TITLE_TTL_MS = 60_000;
 
-/** How long a runner has to say that its screen is up. */
-const RUNNER_START_MS = 10_000;
+/** Maximum raw VT bytes retained per terminal for instant reload/re-attach snapshots. */
+const MAX_REPLAY_BYTES = 512 * 1024;
+
+/** Coalesce outgoing SSE data chunks at ~60 Hz so output bursts do not flood SSE. */
+const STREAM_FLUSH_MS = 16;
 
 /** How long a tab that said goodbye waits for another tab to come back: a reload is a goodbye and a hello. */
 const TAB_GRACE_MS = 10_000;
@@ -79,7 +65,7 @@ const SWEEP_EVERY_MS = 60_000;
 /** The file that names the sessions that this module made, under Pi Pocket's data folder. */
 const MADE_FILE = "made.json";
 
-/** One terminal: a block in a Rex session, the runner that draws it, and the screen as it was after the last frame. */
+/** One terminal: a block in a Rex session, its data stream, and its bounded VT replay buffer. */
 interface Terminal {
     id: string;
     /** The Pi Pocket session that this terminal was opened from, and 0 for one that has none. */
@@ -95,6 +81,8 @@ interface Terminal {
     blockId: string;
     /** Whether this module opened the block. One that it watches was Rex's before, and stays Rex's to close. */
     owned: boolean;
+    /** Whether this connection currently holds Rex size ownership (`session.own_block`) for this block. */
+    claimed: boolean;
     cols: number;
     rows: number;
     createdAt: number;
@@ -109,21 +97,20 @@ interface Terminal {
     endedAt: number | null;
     exitCode: number | null;
     signal: string | null;
-    proc: ChildProcessWithoutNullStreams;
-    screen: Run[][];
-    cursor: Frame["cursor"];
-    alt: boolean;
-    scrollback: number;
     seq: number;
     client: RexClient;
     stream: RexStream | null;
     filter: RexMessageFilter | null;
-    /** Bytes that came before the screen was seeded: the stream starts before the first paint does. */
+    /** Bounded history of filtered VT bytes for immediate replay on reload or tab wake. */
+    replay: Uint8Array[];
+    replayBytes: number;
+    /** Outgoing filtered VT chunks waiting for the 16ms SSE coalesce timer. */
+    outChunks: Uint8Array[];
+    flushTimer: ReturnType<typeof setTimeout> | null;
+    /** Bytes that came before the screen was seeded: the stream starts before the initial format call finishes. */
     pending: Uint8Array[];
-    /** Whether the seed has been given to the runner, so that bytes can go straight through. */
+    /** Whether the seed has been loaded, so that live stream bytes can flow straight through. */
     seeded: boolean;
-    /** Resolves when the runner says that its screen is up. */
-    markReady: () => void;
 }
 
 /** The shell in a window, which is what a terminal watches. */
@@ -179,7 +166,7 @@ interface Made {
 /** What this module made, by the endpoint of the machine that holds each one. */
 type Ledger = Map<string, Made>;
 
-export default function createRex(_host: Host | null, web: Web) {
+export default function createRex(host: Host | null, web: Web) {
     const terminals = new Map<string, Terminal>();
 
     /**
@@ -193,6 +180,9 @@ export default function createRex(_host: Host | null, web: Web) {
 
     /** The name that each shell gives itself, by the block that it runs in, and when Rex was last asked for it. */
     const shellTitles = new Map<string, { title: string; at: number }>();
+
+    /** Blocks explicitly renamed via POST /rename, whose Rex block label takes precedence over shell titles. */
+    const renamedBlocks = new Set<string>();
 
     /** The goodbye that waits for a tab to come back, while one waits. */
     let leaving: ReturnType<typeof setTimeout> | null = null;
@@ -527,20 +517,6 @@ export default function createRex(_host: Host | null, web: Web) {
                 description:
                     "One for each line: a label, =, and a host or URL, or just the host. Empty uses the hosts that this machine's Rex server knows.",
             },
-            {
-                name: "bun",
-                label: "Bun",
-                type: "text",
-                placeholder: "bun",
-                description: "The Bun binary that runs libghostty-vt. Empty finds it in PATH, or in mise's installs.",
-            },
-            {
-                name: "runtime",
-                label: "Runtime folder",
-                type: "text",
-                placeholder: join(homedir(), ".pi-pocket", "rex"),
-                description: "The folder with rex-host.ts and libghostty-vt. Empty uses the placeholder.",
-            },
         ]);
     }
 
@@ -549,38 +525,6 @@ export default function createRex(_host: Host | null, web: Web) {
 
         return typeof value === "string" ? value.trim() : "";
     };
-
-    const runtimeDir = (): string => setting("runtime") || join(homedir(), ".pi-pocket", "rex");
-
-    /** The Bun binary that can run the binding: the setting, `REX_HOST_BUN`, PATH, or mise's installs. */
-    function findBun(): string | null {
-        const named = setting("bun") || process.env.REX_HOST_BUN || "";
-
-        if (named.includes("/")) {
-            if (existsSync(named)) return named;
-        } else if (named !== "") {
-            for (const folder of (process.env.PATH ?? "").split(delimiter)) {
-                if (existsSync(join(folder, named))) return join(folder, named);
-            }
-        }
-
-        const installs = join(homedir(), ".local", "share", "mise", "installs", "bun");
-
-        if (existsSync(installs)) {
-            const found = readdirSync(installs)
-                .map((each) => join(installs, each, "bin", "bun"))
-                .filter((each) => existsSync(each))
-                .sort();
-
-            if (found.length > 0) return found.at(-1)!;
-        }
-
-        for (const candidate of [join(homedir(), ".bun", "bin", "bun"), "/usr/local/bin/bun", "/usr/bin/bun"]) {
-            if (existsSync(candidate)) return candidate;
-        }
-
-        return null;
-    }
 
     /**
      * One server in the person's list: where to reach it, and what to call it. Rex's own picker shows the same thing, a
@@ -1153,27 +1097,36 @@ export default function createRex(_host: Host | null, web: Web) {
         client: RexClient,
         hostKey: string,
         sessionId: string,
-    ): Promise<Array<{ id: string; label: string; block: string }>> {
+    ): Promise<Array<{ id: string; label: string; block: string; panes: Array<{ block: string; label: string }> }>> {
         try {
             await client.call("session.attach", { session_id: sessionId });
 
             const windows = (await view(client, sessionId)).windows ?? [];
-            const listed: Array<{ id: string; label: string; block: string }> = [];
+            const listed: Array<{ id: string; label: string; block: string; panes: Array<{ block: string; label: string }> }> = [];
 
             for (const window of windows) {
                 const panes = terminalPanes(window);
+                const windowLabel = (window.label ?? "").trim();
 
                 if (panes.length === 0) {
-                    listed.push({ id: window.window_id, label: (window.label ?? "").trim(), block: "" });
+                    listed.push({ id: window.window_id, label: windowLabel, block: "", panes: [] });
                     continue;
                 }
+
+                const paneRows: Array<{ block: string; label: string }> = [];
 
                 for (const pane of panes) {
                     const block = pane.block_id ?? "";
                     const label = await paneTitleOf(client, hostKey, sessionId, window, pane);
-
-                    listed.push({ id: window.window_id, label, block });
+                    paneRows.push({ block, label });
                 }
+
+                listed.push({
+                    id: window.window_id,
+                    label: windowLabel || paneRows[0]!.label,
+                    block: paneRows[0]!.block,
+                    panes: paneRows,
+                });
             }
 
             if (!held(hostKey, sessionId)) await stepOut(client, sessionId);
@@ -1199,8 +1152,22 @@ export default function createRex(_host: Host | null, web: Web) {
         pane: RexBlock,
     ): Promise<string> {
         const block = pane.block_id ?? "";
+        const blockLabel = (pane.label ?? "").trim();
+        const winLabel = (window.label ?? "").trim();
 
-        if (mine(hostKey, sessionId, block)) return (pane.label ?? "").trim() || (window.label ?? "").trim();
+        if (mine(hostKey, sessionId, block) || renamedBlocks.has(block)) {
+            if (blockLabel !== "") return blockLabel;
+        } else if (
+            blockLabel !== "" &&
+            blockLabel !== "shell" &&
+            blockLabel !== winLabel &&
+            (winLabel === "" || !blockLabel.startsWith(`${winLabel} `))
+        ) {
+            // Preserve custom block labels set in Rex (from Pi Pocket before a reload, Rex.app, or the Rex CLI).
+            return blockLabel;
+        }
+
+        if (mine(hostKey, sessionId, block)) return winLabel;
 
         return await shellTitleOf(client, sessionId, block);
     }
@@ -1223,11 +1190,11 @@ export default function createRex(_host: Host | null, web: Web) {
         hostKey: string,
         sessionId: string,
         windowId: string,
-    ): Promise<{ windowLabel: string; panes: PaneRow[] }> {
+    ): Promise<{ windowLabel: string; panes: PaneRow[]; layout: LayoutNode | null; zoomed: string | null }> {
         const windows = (await view(client, sessionId)).windows ?? [];
         const window = windows.find((each) => each.window_id === windowId);
 
-        if (window === undefined) return { windowLabel: "", panes: [] };
+        if (window === undefined) return { windowLabel: "", panes: [], layout: null, zoomed: null };
 
         const primary = ownerOf(hostKey, sessionId, windowId)?.block ?? "";
         const rows: PaneRow[] = [];
@@ -1243,7 +1210,13 @@ export default function createRex(_host: Host | null, web: Web) {
             });
         }
 
-        return { windowLabel: (window.label ?? "").trim(), panes: rows };
+        const layout = layoutOfWindow(
+            window,
+            rows.map((each) => each.block),
+        );
+        const zoomed = typeof window.zoomed_block_id === "string" && window.zoomed_block_id !== "" ? window.zoomed_block_id : null;
+
+        return { windowLabel: (window.label ?? "").trim(), panes: rows, layout, zoomed };
     }
 
     /**
@@ -1259,14 +1232,17 @@ export default function createRex(_host: Host | null, web: Web) {
         anchor: Terminal,
         window: RexWindow,
         cwd: string,
+        split: string = "right",
     ): Promise<Shell> {
         const taken = new Set(terminalPanes(window).map((each) => (each.label ?? "").trim()));
         const label = freeName(taken, (window.label ?? "").trim() || anchor.windowLabel || POCKET_SESSION);
+        const vertical = split === "below" || split === "above";
+        const before = split === "left" || split === "above";
         const made = await client.call<{ block_ids?: string[] | null }>("session.new_split", {
             session_id: sessionId,
             anchor_id: anchor.blockId,
-            direction: "horizontal",
-            side: "after",
+            direction: vertical ? "vertical" : "horizontal",
+            side: before ? "before" : "after",
             layout: { block: { flavor: `${TERMINAL_CREATOR}.shell`, label, options: { cwd } } },
             focus: true,
         });
@@ -1289,21 +1265,74 @@ export default function createRex(_host: Host | null, web: Web) {
         return undefined;
     }
 
-    /** What a Rex server says happened, as far as a terminal cares: its program exiting. */
-    function hear(host: RexHost, event: { type: string; payload?: unknown }): void {
+    /** What a Rex server says happened, as far as a terminal cares: program exit or ui.input prompts. */
+    function hear(hostEntry: RexHost, event: { type: string; payload?: unknown }): void {
+        if (event.type === "ui.input" || event.type === "ui_input") {
+            const payload = event.payload as { prompt?: string; message?: string } | undefined;
+            const prompt = payload?.prompt ?? payload?.message ?? "Rex needs input";
+            if (typeof host?.notice === "function") host.notice("warning", `${hostEntry.label}: ${prompt}`);
+            web.send("notice", { id: "", kind: "ui.input", message: `${hostEntry.label}: ${prompt}` });
+
+            return;
+        }
+
         if (event.type !== "session_event") return;
 
         const envelope = event.payload as { session_id?: string; event?: { type?: string; payload?: unknown } } | undefined;
         const inner = envelope?.event;
 
+        if (inner?.type === "block_owner_changed") {
+            const changed = inner.payload as { block_id?: string; owner?: string | null } | undefined;
+            const terminal = terminalOf(hostEntry.key, envelope?.session_id ?? "", changed?.block_id ?? "");
+            const selfId = terminal?.client.welcome?.client?.id;
+
+            if (terminal !== undefined && selfId !== undefined && changed?.owner !== selfId) {
+                terminal.claimed = false;
+            }
+
+            return;
+        }
+
         if (inner?.type !== "block_event") return;
 
         const said = inner.payload as { block_id?: string; name?: string; payload?: { exit_code?: number } } | undefined;
-        const terminal = terminalOf(host.key, envelope?.session_id ?? "", said?.block_id ?? "");
+        const terminal = terminalOf(hostEntry.key, envelope?.session_id ?? "", said?.block_id ?? "");
 
         if (terminal === undefined) return;
 
         if (said?.name === "child_exited") ended(terminal, typeof said.payload?.exit_code === "number" ? said.payload.exit_code : null);
+    }
+
+    /** Claims Rex size ownership (`mode: "take"`) and resizes the block to match this browser's viewport. */
+    async function ensureClaimed(terminal: Terminal): Promise<void> {
+        if (terminal.claimed || !terminal.alive) return;
+
+        terminal.claimed = true;
+
+        try {
+            await terminal.client.call("session.own_block", {
+                session_id: terminal.sessionId,
+                block_ids: [terminal.blockId],
+                mode: "take",
+            });
+            await terminal.client.call(`${TERMINAL_CREATOR}.resize`, {
+                session_id: terminal.sessionId,
+                block_id: terminal.blockId,
+                args: { columns: terminal.cols, rows: terminal.rows },
+            });
+        } catch {
+            terminal.claimed = false;
+        }
+    }
+
+    /** Releases Rex size ownership on a watched block so Rex.app can reclaim its viewport size. */
+    function releaseClaim(terminal: Terminal): void {
+        if (!terminal.claimed || terminal.owned) return;
+
+        terminal.claimed = false;
+        void terminal.client
+            .call("session.disown_block", { session_id: terminal.sessionId, block_ids: [terminal.blockId] })
+            .catch(() => {});
     }
 
     /** A host's connection ended. The streams on it resume or end by themselves; the list says that it is offline. */
@@ -1342,81 +1371,130 @@ export default function createRex(_host: Host | null, web: Web) {
         return terminal.owned ? terminal.windowLabel : terminal.shellTitle;
     }
 
-    /** The whole screen, for a page that just opened or reloaded. */
-    function snapshot(terminal: Terminal): Frame {
+    /** The current VT replay buffer as a base64 snapshot for a page that just opened or reloaded. */
+    function snapshot(terminal: Terminal): Snapshot {
         return {
             seq: terminal.seq,
-            full: true,
             cols: terminal.cols,
             rows: terminal.rows,
-            title: terminal.title,
-            cursor: terminal.cursor,
-            alt: terminal.alt,
-            scroll: { scrollback: terminal.scrollback },
-            lines: terminal.screen.map((runs, y) => ({ y, runs })),
+            data: terminal.replay.length === 0 ? "" : Buffer.concat(terminal.replay).toString("base64"),
         };
     }
 
-    function tell(terminal: Terminal, frame: Frame): void {
-        web.send("frame", { id: terminal.id, frame, title: displayTitle(terminal) });
-    }
+    /** Appends filtered VT bytes to the bounded in-memory replay buffer. */
+    function appendReplay(terminal: Terminal, chunk: Uint8Array): void {
+        if (chunk.length === 0) return;
 
-    /** Takes one JSON line from the runner: a frame, a word about the program, or an answer to give the terminal. */
-    function read(terminal: Terminal, line: string): void {
-        let message: Record<string, unknown>;
+        terminal.replay.push(chunk);
+        terminal.replayBytes += chunk.length;
 
-        try {
-            message = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-            return;
-        }
-
-        if (message.t === "frame") {
-            const frame = message as unknown as Frame;
-
-            terminal.seq = frame.seq;
-            terminal.cols = frame.cols;
-            terminal.rows = frame.rows;
-            terminal.title = frame.title;
-
-            // The name that the program gives itself: a shell that this module did not make shows it, and one that it
-            // made keeps the name of the conversation.
-            if (!terminal.owned && frame.title !== "") {
-                terminal.shellTitle = frame.title;
-                shellTitles.set(terminal.blockId, { title: frame.title, at: Date.now() });
-            }
-            terminal.cursor = frame.cursor;
-            terminal.alt = frame.alt;
-            terminal.scrollback = frame.scroll?.scrollback ?? 0;
-
-            if (frame.full || terminal.screen.length !== frame.rows) {
-                terminal.screen = Array.from({ length: frame.rows }, () => []);
-            }
-
-            for (const { y, runs } of frame.lines) {
-                if (y >= 0 && y < terminal.screen.length) terminal.screen[y] = runs;
-            }
-
-            tell(terminal, frame);
-        } else if (message.t === "ready") {
-            terminal.markReady();
-        } else if (message.t === "exit") {
-            if (terminal.alive) ended(terminal, typeof message.code === "number" ? message.code : null);
-        } else if (message.t === "clipboard") {
-            // A program copied something: the clipboard is the browser's and the system's, so the page writes it.
-            web.send("clipboard", { id: terminal.id, selection: message.selection, text: message.text });
-        } else if (message.t === "clipboard-query") {
-            // A program asked what the clipboard holds: the page reads it, and answers through the route.
-            web.send("clipboard-read", { id: terminal.id, selection: message.selection });
-        } else if (message.t === "error" || message.t === "bell") {
-            web.send("notice", { id: terminal.id, kind: String(message.t), message: String(message.message ?? "bell") });
+        while (terminal.replayBytes > MAX_REPLAY_BYTES && terminal.replay.length > 1) {
+            const dropped = terminal.replay.shift()!;
+            terminal.replayBytes -= dropped.length;
         }
     }
 
-    function write(terminal: Terminal, message: Record<string, unknown>): void {
-        if (terminal.proc === null || terminal.proc.stdin.destroyed) return;
+    /** Flushes any coalesced VT bytes to connected browser tabs over SSE. */
+    function flushData(terminal: Terminal): void {
+        if (terminal.flushTimer !== null) {
+            clearTimeout(terminal.flushTimer);
+            terminal.flushTimer = null;
+        }
 
-        terminal.proc.stdin.write(`${JSON.stringify(message)}\n`);
+        if (terminal.outChunks.length === 0) return;
+
+        const merged = Buffer.concat(terminal.outChunks);
+        terminal.outChunks.length = 0;
+
+        terminal.seq += 1;
+
+        web.send("data", {
+            id: terminal.id,
+            seq: terminal.seq,
+            data: merged.toString("base64"),
+            title: displayTitle(terminal),
+        });
+    }
+
+    /** Queues filtered VT bytes for ~16ms coalesced delivery over SSE. */
+    function queueData(terminal: Terminal, chunk: Uint8Array): void {
+        if (chunk.length === 0) return;
+
+        terminal.outChunks.push(chunk);
+
+        if (terminal.flushTimer === null) {
+            terminal.flushTimer = setTimeout(() => flushData(terminal), STREAM_FLUSH_MS);
+            terminal.flushTimer.unref?.();
+        }
+    }
+
+    /** Updates a watched shell's title when the program emits an OSC 0 or OSC 2 title sequence. */
+    function scanTitle(terminal: Terminal, chunk: Uint8Array): void {
+        // Quick byte check for ESC ] (0x1b 0x5d) before decoding.
+        let hasOsc = false;
+
+        for (let i = 0; i < chunk.length - 1; i++) {
+            if (chunk[i] === 0x1b && chunk[i + 1] === 0x5d) {
+                hasOsc = true;
+                break;
+            }
+        }
+
+        if (!hasOsc) return;
+
+        const text = Buffer.from(chunk).toString("utf8");
+        const matches = text.matchAll(/\u001b\]([02]);([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
+        let latest = "";
+
+        for (const match of matches) {
+            latest = (match[2] ?? "").trim();
+        }
+
+        if (latest !== "") {
+            terminal.title = latest;
+
+            if (!terminal.owned) {
+                terminal.shellTitle = latest;
+                shellTitles.set(terminal.blockId, { title: latest, at: Date.now() });
+            }
+        }
+    }
+
+    /** Detects Rex OSC 7501 status updates (blocked, error, done) and forwards them into Pi Pocket notices. */
+    function scanOsc7501(terminal: Terminal, chunk: Uint8Array): void {
+        let hasOsc = false;
+
+        for (let i = 0; i < chunk.length - 1; i++) {
+            if (chunk[i] === 0x1b && chunk[i + 1] === 0x5d) {
+                hasOsc = true;
+                break;
+            }
+        }
+
+        if (!hasOsc) return;
+
+        const text = Buffer.from(chunk).toString("utf8");
+        const matches = text.matchAll(/\u001b\]7501;([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
+
+        for (const match of matches) {
+            const raw = (match[1] ?? "").trim();
+            if (raw === "") continue;
+
+            const parsed = parseOsc7501(raw);
+            if (parsed === null) continue;
+
+            const { status, detail } = parsed;
+            const label = displayTitle(terminal) || terminal.windowLabel || "Rex terminal";
+            const summaryText = detail !== "" ? `${label}: ${detail}` : `${label}: ${status}`;
+
+            web.send("status", { id: terminal.id, block: terminal.blockId, status, message: summaryText });
+
+            if (status === "blocked" || status === "error" || status === "done") {
+                const level = status === "error" ? "error" : status === "blocked" ? "warning" : "info";
+                const conv = terminal.conversation > 0 ? terminal.conversation : undefined;
+                if (typeof host?.notice === "function") host.notice(level, summaryText, conv);
+            }
+        }
     }
 
     /** Types text into the block: the same call for a key's text, a paste, and the terminal's own answers. */
@@ -1430,28 +1508,23 @@ export default function createRex(_host: Host | null, web: Web) {
         });
     }
 
-    /**
-     * Puts the view at the prompt, where what is typed will be. A person who types is looking for the prompt, and the
-     * view may be scrolled back: by the page that types, by another page of the same terminal, or by a page that a
-     * reload left behind. A frame says how long the scrollback is and not where the view is in it, so no page can know
-     * that the view is back, and the module puts it there before the keys go.
-     */
-    function atPrompt(terminal: Terminal): void {
-        write(terminal, { op: "scroll", to: "bottom" });
-    }
-
-    /** Hands a piece of the stream to the runner, without the parts that a screen cannot take. */
+    /** Filters Rex's own stream framing and forwards raw VT bytes to the replay buffer and SSE stream. */
     function feed(terminal: Terminal, bytes: Uint8Array): void {
         const rest = terminal.filter === null ? bytes : terminal.filter.push(bytes);
 
         if (rest !== null && rest.length > 0) {
-            write(terminal, { op: "feed", data: Buffer.from(rest).toString("base64") });
+            scanTitle(terminal, rest);
+            scanOsc7501(terminal, rest);
+            appendReplay(terminal, rest);
+            queueData(terminal, rest);
         }
     }
 
     /** Ends a terminal whose program exited, and says so once. */
     function ended(terminal: Terminal, code: number | null): void {
         if (!terminal.alive) return;
+
+        flushData(terminal);
 
         terminal.alive = false;
         terminal.exitCode = code;
@@ -1477,76 +1550,25 @@ export default function createRex(_host: Host | null, web: Web) {
         }
     }
 
-    /** Starts the runner, which draws the screen that the stream fills, and gives the terminal its process. */
-    function runner(terminal: Terminal, cols: number, rows: number): void {
-        const bun = findBun();
-        const host = join(runtimeDir(), "rex-host.ts");
-
-        if (bun === null) {
-            throw web.error(
-                503,
-                "This extension needs Bun to run libghostty-vt. Install Bun (https://bun.sh), or set the Bun binary in Menu → Extensions → Rex.",
-            );
-        }
-
-        if (!existsSync(host)) {
-            throw web.error(
-                503,
-                `This extension needs its runtime folder, ${runtimeDir()}. Run the install step again (the extension's README tells how).`,
-            );
-        }
-
-        const proc = spawn(bun, ["run", host], {
-            cwd: runtimeDir(),
-            env: process.env as Record<string, string>,
-            stdio: ["pipe", "pipe", "pipe"],
+    /** Refreshes a terminal's replay buffer from Rex's current formatted VT state. */
+    async function seedFromRex(terminal: Terminal): Promise<void> {
+        const painted = await terminal.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
+            session_id: terminal.sessionId,
+            block_id: terminal.blockId,
+            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: 900_000 },
         });
 
-        let buffer = "";
-
-        proc.stdout.setEncoding("utf8");
-        proc.stdout.on("data", (chunk: string) => {
-            buffer += chunk;
-
-            const cut = buffer.lastIndexOf("\n");
-
-            if (cut < 0) return;
-
-            const lines = buffer.slice(0, cut).split("\n");
-
-            buffer = buffer.slice(cut + 1);
-
-            for (const line of lines) {
-                if (line.trim() !== "") read(terminal, line);
-            }
-        });
-
-        proc.stderr.setEncoding("utf8");
-        proc.stderr.on("data", (chunk: string) => {
-            const text = chunk.trim();
-
-            if (text !== "") web.send("notice", { id: terminal.id, kind: "stderr", message: text.slice(0, 500) });
-        });
-
-        proc.on("error", (error) => {
-            web.send("notice", { id: terminal.id, kind: "error", message: error.message });
-        });
-
-        proc.on("exit", (code) => {
-            if (terminal.alive) ended(terminal, code);
-        });
-
-        terminal.proc = proc;
-
-        write(terminal, { op: "start", cols, rows });
+        const normalized = normalizeVtSnapshot(painted.content ?? "", terminal.rows);
+        const seed = Buffer.from(normalized, "utf8");
+        terminal.replay = seed.length > 0 ? [seed] : [];
+        terminal.replayBytes = seed.length;
     }
 
     /**
-     * Opens a terminal: own the shell in its window, so that the size is this page's, and start the stream and the
-     * screen together.
+     * Opens a terminal: own the shell in its window, so that the size is this page's, and start streaming its VT bytes.
      */
     async function start(
-        request: WebRequest,
+        _request: WebRequest,
         host: RexHost,
         sessionId: string,
         shell: Shell,
@@ -1583,6 +1605,7 @@ export default function createRex(_host: Host | null, web: Web) {
             windowLabel: shell.windowLabel,
             blockId,
             owned: shell.owned,
+            claimed: shell.owned,
             cols,
             rows,
             createdAt: Date.now(),
@@ -1592,34 +1615,22 @@ export default function createRex(_host: Host | null, web: Web) {
             endedAt: null,
             exitCode: null,
             signal: null,
-            proc: null as unknown as ChildProcessWithoutNullStreams,
-            screen: Array.from({ length: rows }, () => []),
-            cursor: { x: 0, y: 0, visible: true, shape: "block", blink: false },
-            alt: false,
-            scrollback: 0,
             seq: 0,
             client,
             stream: null,
             filter: null,
+            replay: [],
+            replayBytes: 0,
+            outChunks: [],
+            flushTimer: null,
             pending: [],
             seeded: false,
-            markReady: () => {},
         };
 
-        const ready = new Promise<void>((resolve) => {
-            const timer = setTimeout(() => resolve(), RUNNER_START_MS);
-
-            terminal.markReady = () => {
-                clearTimeout(timer);
-                resolve();
-            };
-        });
-
-        runner(terminal, cols, rows);
         terminals.set(terminal.id, terminal);
 
-        // The stream starts first, so that nothing printed between the paint and the connection is lost: what arrives
-        // before the seed waits in `pending`.
+        // The stream starts first, so that nothing printed between the format snapshot and the connection is lost:
+        // what arrives before the seed waits in `pending`.
         const stream = await RexStream.open({
             client,
             sessionId,
@@ -1642,17 +1653,8 @@ export default function createRex(_host: Host | null, web: Web) {
         terminal.stream = stream;
         terminal.filter = new RexMessageFilter(stream.welcome?.nonce ?? 0n);
 
-        // The screen that is already there: escape sequences that redraw it, so that the page opens on the session as
-        // it stands rather than on an empty screen that the next line of output would half fill.
-        const painted = await client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
-            session_id: sessionId,
-            block_id: blockId,
-            args: { format: "vt", extra_cursor: true, extra_palette: true, extra_modes: true, max_bytes: 900_000 },
-        });
-
-        await ready;
-
-        write(terminal, { op: "seed", text: painted.content ?? "" });
+        // Seed the replay buffer with the screen that is already there so the browser opens on the live state.
+        await seedFromRex(terminal);
 
         terminal.seeded = true;
 
@@ -1748,15 +1750,14 @@ export default function createRex(_host: Host | null, web: Web) {
     function unwatch(terminal: Terminal): void {
         terminals.delete(terminal.id);
 
+        if (terminal.flushTimer !== null) {
+            clearTimeout(terminal.flushTimer);
+            terminal.flushTimer = null;
+        }
+
+        terminal.outChunks.length = 0;
         terminal.stream?.close();
         terminal.stream = null;
-
-        write(terminal, { op: "kill" });
-
-        const timer = setTimeout(() => terminal.proc.kill(), 1000);
-
-        timer.unref?.();
-        terminal.proc.once("exit", () => clearTimeout(timer));
 
         if (terminal.alive) {
             terminal.alive = false;
@@ -1765,6 +1766,8 @@ export default function createRex(_host: Host | null, web: Web) {
 
             web.send("exit", { id: terminal.id, code: null, signal: null });
         }
+
+        releaseClaim(terminal);
     }
 
     /**
@@ -2042,7 +2045,7 @@ export default function createRex(_host: Host | null, web: Web) {
     }
 
     // Pi Pocket sends this after the archive is stored. An older server sends none, and the routes' own check covers it.
-    const stop = _host?.on?.("session.archived", ({ conversationId, archived }) => {
+    const stop = host?.on?.("session.archived", ({ conversationId, archived }) => {
         if (archived) void close(conversationId);
     });
 
@@ -2070,6 +2073,9 @@ export default function createRex(_host: Host | null, web: Web) {
      * The module ends what no tab is watching when the last one goes. A reload is a goodbye and a hello, a moment
      * apart, so a hello takes back the goodbye that waits.
      */
+    /** Every route and the browser module are locked to the owner: a shell is full host access. */
+    const OWNER_ONLY = { access: "owner" } as const;
+
     web.route("POST", "tabs", (request) => {
         const tab = String(request.body.tab ?? "");
 
@@ -2086,7 +2092,7 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "tabs/gone", (request) => {
         const tab = String(request.body.tab ?? "");
@@ -2094,10 +2100,10 @@ export default function createRex(_host: Host | null, web: Web) {
         if (tab !== "" && tabs.delete(tab) && tabs.size === 0) waitForTab();
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     // The picker's own call: every machine, with the sessions under it, as Rex shows them.
-    web.route("GET", "hosts", async () => ({ hosts: await Promise.all((await hostList()).map((host) => describe(host))) }));
+    web.route("GET", "hosts", async () => ({ hosts: await Promise.all((await hostList()).map((host) => describe(host))) }), OWNER_ONLY);
 
     web.route("GET", "terminals", (request) => {
         closeArchived(request.sessions());
@@ -2110,10 +2116,8 @@ export default function createRex(_host: Host | null, web: Web) {
             // is, so that a person can tell the terminal beside their work from the one that a closed tab left behind.
             terminals: [...terminals.values()].map((each) => ({ ...summary(each), session: each.hostLabel })),
             max: MAX_TERMINALS,
-            bun: findBun() !== null,
-            runner: existsSync(join(runtimeDir(), "rex-host.ts")),
         };
-    });
+    }, OWNER_ONLY);
 
     // A machine that the person names, kept where Rex keeps its own list: on this machine's server, so that Rex.app
     // shows it too. Without a server here there is nothing to write it to, and the setting is the way in.
@@ -2139,16 +2143,49 @@ export default function createRex(_host: Host | null, web: Web) {
         });
 
         return { ok: true, label, endpoint };
-    });
+    }, OWNER_ONLY);
 
-    // A shell in the one session, on the machine that the page named: the row that Rex's own picker has at the bottom.
+    // Creates either a brand-new Rex session (`newSession: true`) or a new shell window in the Pi Pocket session.
     web.route("POST", "sessions", async (request) => {
         const named = String(request.body.host ?? "");
         const host = named === "" ? await ownHost() : await hostOf(named);
         const label = String(request.body.label ?? "").trim();
         const cwd = String(request.body.cwd ?? "") || homedir();
+        const newSession = request.body.newSession === true;
 
         const client = await online(host);
+
+        if (newSession) {
+            const made = await client.call<{
+                session_id?: string;
+                initial_windows?: Array<{ window_id?: string; block_ids?: string[] | null }>;
+            }>("session.create", {
+                ...(label !== "" ? { label } : {}),
+                initial_windows: [
+                    {
+                        layout: { block: { flavor: `${TERMINAL_CREATOR}.shell`, options: { cwd } } },
+                    },
+                ],
+            });
+
+            const sessionId = made.session_id ?? "";
+            const firstWin = made.initial_windows?.[0];
+            let windowId = firstWin?.window_id ?? "";
+            let blockId = firstWin?.block_ids?.[0] ?? "";
+
+            if (sessionId === "") throw web.error(502, "Rex created no session.");
+
+            // Some Rex servers or fakes omit `initial_windows` from `session.create`; fall back to creating a window.
+            if (blockId === "") {
+                await client.call("session.attach", { session_id: sessionId });
+                const shell = await newShell(client, host.key, sessionId, label === "" ? "shell" : label, cwd, new Set());
+                windowId = shell.windowId;
+                blockId = shell.blockId;
+            }
+
+            return { host: host.key, session: sessionId, window: windowId, block: blockId, label };
+        }
+
         const sessionId = await pocketSession(host);
 
         // A session that this page is not a viewer of will not own a block for it.
@@ -2158,7 +2195,57 @@ export default function createRex(_host: Host | null, web: Web) {
         const shell = await newShell(client, host.key, sessionId, label === "" ? POCKET_SESSION : label, cwd, takenOf(windows));
 
         return { host: host.key, session: sessionId, window: shell.windowId, block: shell.blockId, label: shell.windowLabel };
-    });
+    }, OWNER_ONLY);
+
+    // Renames a Rex session, window, or pane (block).
+    web.route("POST", "rename", async (request) => {
+        const named = String(request.body.host ?? "");
+        const host = named === "" ? await ownHost() : await hostOf(named);
+        const kind = String(request.body.kind ?? "").trim();
+        const sessionId = String(request.body.session ?? "").trim();
+        const windowId = String(request.body.window ?? "").trim();
+        const blockId = String(request.body.block ?? "").trim();
+        const label = String(request.body.label ?? "").trim().slice(0, 128);
+
+        if (sessionId === "") throw web.error(400, "Missing session id.");
+
+        const client = await online(host);
+        await client.call("session.attach", { session_id: sessionId });
+
+        try {
+            if (kind === "session") {
+                await client.call("session.set_label", { session_id: sessionId, label });
+            } else if (kind === "window") {
+                if (windowId === "") throw web.error(400, "Missing window id.");
+                await client.call("session.set_window_label", { session_id: sessionId, window_id: windowId, label });
+
+                for (const terminal of terminals.values()) {
+                    if (terminal.hostKey === host.key && terminal.sessionId === sessionId && terminal.windowId === windowId) {
+                        terminal.windowLabel = label || terminal.windowLabel;
+                    }
+                }
+            } else if (kind === "pane") {
+                if (blockId === "") throw web.error(400, "Missing pane block id.");
+                await client.call("session.set_block_label", { session_id: sessionId, block_id: blockId, label });
+                shellTitles.delete(blockId);
+
+                if (label !== "") renamedBlocks.add(blockId);
+                else renamedBlocks.delete(blockId);
+
+                for (const terminal of terminals.values()) {
+                    if (terminal.hostKey === host.key && terminal.sessionId === sessionId && terminal.blockId === blockId) {
+                        if (label !== "") terminal.shellTitle = label;
+                    }
+                }
+            } else {
+                throw web.error(400, `Unknown rename kind: ${kind}`);
+            }
+        } finally {
+            if (!held(host.key, sessionId)) await stepOut(client, sessionId);
+        }
+
+        return { ok: true, kind, label };
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals", async (request) => {
         closeArchived(request.sessions());
@@ -2220,8 +2307,7 @@ export default function createRex(_host: Host | null, web: Web) {
             if (existing.cols !== cols || existing.rows !== rows) {
                 existing.cols = cols;
                 existing.rows = rows;
-                write(existing, { op: "resize", cols, rows });
-                void existing.client
+                await existing.client
                     .call(`${TERMINAL_CREATOR}.resize`, {
                         session_id: existing.sessionId,
                         block_id: existing.blockId,
@@ -2230,10 +2316,21 @@ export default function createRex(_host: Host | null, web: Web) {
                     .catch(() => {});
             }
 
+            await seedFromRex(existing).catch(() => {});
+
+            const found = await panesOf(client, host.key, sessionId, shell.windowId).catch(() => ({
+                windowLabel: existing.windowLabel,
+                panes: [] as PaneRow[],
+                layout: null as LayoutNode | null,
+                zoomed: null as string | null,
+            }));
+
             return {
                 terminal: summary(existing),
-                frame: snapshot(existing),
-                panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+                snapshot: snapshot(existing),
+                panes: found.panes,
+                layout: found.layout,
+                zoomed: found.zoomed,
             };
         }
 
@@ -2242,19 +2339,31 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         const terminal = await start(request, host, sessionId, shell, conversation, cols, rows);
+        const found = await panesOf(client, host.key, sessionId, shell.windowId).catch(() => ({
+            windowLabel: terminal.windowLabel,
+            panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
+        }));
 
         return {
             terminal: summary(terminal),
-            frame: snapshot(terminal),
-            panes: await panesOf(client, host.key, sessionId, shell.windowId).then((found) => found.panes).catch(() => []),
+            snapshot: snapshot(terminal),
+            panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
         };
-    });
+    }, OWNER_ONLY);
 
-    web.route("GET", "terminals/:id", (request) => {
+    web.route("GET", "terminals/:id", async (request) => {
         const terminal = find(request);
 
-        return { terminal: summary(terminal), frame: snapshot(terminal) };
-    });
+        if (request.query.get("fresh") === "1") {
+            await seedFromRex(terminal).catch(() => {});
+        }
+
+        return { terminal: summary(terminal), snapshot: snapshot(terminal) };
+    }, OWNER_ONLY);
 
     // The panes of a window, as the switcher strip shows them: one row for each terminal pane, in the order that Rex
     // holds them. In the panel one pane shows at a time, so the strip is the way to another pane of the same window.
@@ -2270,8 +2379,10 @@ export default function createRex(_host: Host | null, web: Web) {
             window: terminal.windowId,
             windowLabel: found.windowLabel,
             panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
         };
-    });
+    }, OWNER_ONLY);
 
     // A new pane to the right of the pane that is shown, in the same folder, running a shell. In Rex both panes show
     // side by side. In the panel the new pane shows, and the strip shows both.
@@ -2296,7 +2407,8 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         const folder = anchor.conversation !== 0 ? folderOf(request.sessions(), anchor.conversation) : homedir();
-        const shell = await newPaneShell(client, anchor.hostKey, anchor.sessionId, anchor, window, folder);
+        const split = typeof request.body.direction === "string" ? request.body.direction : "right";
+        const shell = await newPaneShell(client, anchor.hostKey, anchor.sessionId, anchor, window, folder, split);
         const host: RexHost = {
             key: anchor.hostKey,
             label: anchor.hostLabel,
@@ -2308,15 +2420,48 @@ export default function createRex(_host: Host | null, web: Web) {
         const found = await panesOf(client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
             windowLabel: anchor.windowLabel,
             panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
         }));
 
-        return { terminal: summary(terminal), frame: snapshot(terminal), panes: found.panes };
-    });
+        return {
+            terminal: summary(terminal),
+            snapshot: snapshot(terminal),
+            panes: found.panes,
+            layout: found.layout,
+            zoomed: found.zoomed,
+        };
+    }, OWNER_ONLY);
+
+    // Closes a split pane in Rex and returns the window's remaining panes.
+    web.route("DELETE", "terminals/:id/panes/:block", async (request) => {
+        const anchor = find(request);
+        const blockId = String(request.params.block ?? "").trim();
+
+        if (blockId === "") throw web.error(400, "Missing pane block id.");
+
+        const matching = terminalOf(anchor.hostKey, anchor.sessionId, blockId);
+        if (matching !== undefined) unwatch(matching);
+
+        await anchor.client.call("block.close", { session_id: anchor.sessionId, block_id: blockId }).catch(() => {});
+        forgetBlock(anchor.hostKey, blockId);
+        forgetPane(anchor.hostKey, blockId);
+        forgetWindow(anchor.hostKey, blockId);
+
+        const found = await panesOf(anchor.client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
+            windowLabel: anchor.windowLabel,
+            panes: [] as PaneRow[],
+            layout: null as LayoutNode | null,
+            zoomed: null as string | null,
+        }));
+
+        return { ok: true, panes: found.panes, layout: found.layout, zoomed: found.zoomed };
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/input", async (request) => {
         const terminal = find(request);
 
-        atPrompt(terminal);
+        await ensureClaimed(terminal);
 
         if (typeof request.body.text === "string" && request.body.text !== "") await type(terminal, request.body.text);
 
@@ -2329,12 +2474,12 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/paste", async (request) => {
         const terminal = find(request);
 
-        atPrompt(terminal);
+        await ensureClaimed(terminal);
 
         await terminal.client.call("block.event", {
             session_id: terminal.sessionId,
@@ -2343,19 +2488,22 @@ export default function createRex(_host: Host | null, web: Web) {
         });
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/focus", async (request) => {
         const terminal = find(request);
+        const inside = request.body.inside === true;
+
+        if (inside) await ensureClaimed(terminal);
 
         await terminal.client.call("block.event", {
             session_id: terminal.sessionId,
             block_id: terminal.blockId,
-            event: { type: "focus", payload: { action: request.body.inside === true ? "in" : "out" } },
+            event: { type: "focus", payload: { action: inside ? "in" : "out" } },
         });
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     /** The clipboard's text, for a program that asked for it: the page read it, and this is the answer to that ask. */
     web.route("POST", "terminals/:id/clipboard", async (request) => {
@@ -2366,7 +2514,7 @@ export default function createRex(_host: Host | null, web: Web) {
         await type(terminal, `\u001b]52;${selection};${Buffer.from(text, "utf8").toString("base64")}\u001b\\`);
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("POST", "terminals/:id/resize", async (request) => {
         const terminal = find(request);
@@ -2376,7 +2524,6 @@ export default function createRex(_host: Host | null, web: Web) {
         if (cols !== terminal.cols || rows !== terminal.rows) {
             terminal.cols = cols;
             terminal.rows = rows;
-            write(terminal, { op: "resize", cols, rows });
 
             await terminal.client
                 .call(`${TERMINAL_CREATOR}.resize`, {
@@ -2388,25 +2535,85 @@ export default function createRex(_host: Host | null, web: Web) {
         }
 
         return { ok: true, cols, rows };
-    });
-
-    web.route("POST", "terminals/:id/scroll", (request) => {
-        const terminal = find(request);
-        const to =
-            request.body.to === "bottom" || request.body.to === "top" ? request.body.to : Math.trunc(Number(request.body.to ?? request.body.lines)) || 0;
-
-        write(terminal, { op: "scroll", to });
-
-        return { ok: true };
-    });
+    }, OWNER_ONLY);
 
     web.route("DELETE", "terminals/:id", (request) => {
         end(find(request));
 
         return { ok: true };
-    });
+    }, OWNER_ONLY);
 
-    web.client("rex");
+    if (typeof web.command === "function") {
+        const activeTerminalFor = (conversationId: number): Terminal | undefined =>
+            [...terminals.values()].find((t) => t.alive && t.conversation === conversationId) ??
+            [...terminals.values()].find((t) => t.alive);
+
+        web.command("rex-list", {
+            description: "List reachable Rex machines, sessions, and terminal panes",
+            scope: "global",
+            async handler() {
+                const listed = await Promise.all((await hostList()).map((h) => describe(h)));
+                const lines: string[] = [];
+
+                for (const h of listed) {
+                    const err = "error" in h && typeof h.error === "string" ? h.error : "offline";
+                    lines.push(`${h.label} (${h.online ? `${h.sessions.length} sessions` : err})`);
+
+                    for (const s of h.sessions) {
+                        lines.push(`  - ${s.label} [${s.id}]`);
+                        for (const w of s.windows ?? []) lines.push(`      • ${w.label || w.id} (${w.block || "no terminal"})`);
+                    }
+                }
+
+                return { type: "card", output: lines.length > 0 ? lines.join("\n") : "No Rex servers reachable." };
+            },
+        });
+
+        web.command("rex-read", {
+            description: "Read recent plain-text output from the active Rex terminal",
+            scope: "global",
+            async handler(_args, ctx) {
+                const active = activeTerminalFor(ctx.conversationId);
+
+                if (active === undefined) {
+                    return { type: "toast", level: "info", message: "No active Rex terminal to read." };
+                }
+
+                const formatted = await active.client.call<{ content?: string }>(`${TERMINAL_CREATOR}.format`, {
+                    session_id: active.sessionId,
+                    block_id: active.blockId,
+                    args: { format: "plain", max_bytes: 32_000 },
+                });
+
+                return { type: "card", output: (formatted.content ?? "").trim() || "(empty screen)" };
+            },
+        });
+
+        web.command("rex-send", {
+            description: "Send a command line to the active Rex terminal",
+            args: "<command>",
+            scope: "global",
+            async handler(args, ctx) {
+                const active = activeTerminalFor(ctx.conversationId);
+
+                if (active === undefined) {
+                    return { type: "toast", level: "info", message: "No active Rex terminal to send to." };
+                }
+
+                const text = args.trim();
+
+                if (text === "") {
+                    return { type: "toast", level: "warning", message: "Usage: /rex-send <command>" };
+                }
+
+                await type(active, `${text}\r`);
+
+                return { type: "toast", level: "info", message: `Sent to ${displayTitle(active) || active.windowLabel}` };
+            },
+        });
+    }
+
+    web.client("rex", OWNER_ONLY);
 
     web.onDispose(() => {
         if (leaving !== null) clearTimeout(leaving);
@@ -2414,8 +2621,12 @@ export default function createRex(_host: Host | null, web: Web) {
         leaving = null;
 
         for (const terminal of terminals.values()) {
+            if (terminal.flushTimer !== null) {
+                clearTimeout(terminal.flushTimer);
+                terminal.flushTimer = null;
+            }
+
             terminal.stream?.close();
-            terminal.proc.kill();
         }
 
         terminals.clear();
@@ -2491,6 +2702,155 @@ function unshiftedOf(name: string): number {
     const digit = /^digit_(\d)$/.exec(name);
 
     return digit === null ? 0 : digit[1]!.charCodeAt(0);
+}
+
+/** A simplified split tree of terminal blocks in a window, used by the browser to render split panes. */
+export type LayoutNode =
+    | { type: "leaf"; block: string }
+    | { type: "split"; direction: "horizontal" | "vertical"; ratio: number; before: LayoutNode; after: LayoutNode };
+
+/** Builds a simplified split tree from a Rex window's tiled layer layout, filtering to terminal blocks. */
+export function layoutOfWindow(window: RexWindow, terminalBlocks: readonly string[]): LayoutNode | null {
+    const valid = new Set(terminalBlocks);
+
+    if (valid.size === 0) return null;
+
+    const convert = (node: RexLayoutNode | null | undefined): LayoutNode | null => {
+        if (node === null || node === undefined) return null;
+
+        if (typeof node.block_id === "string" && node.block_id !== "") {
+            return valid.has(node.block_id) ? { type: "leaf", block: node.block_id } : null;
+        }
+
+        if (node.split !== null && node.split !== undefined) {
+            const before = convert(node.split.before);
+            const after = convert(node.split.after);
+
+            if (before !== null && after !== null) {
+                const ratio =
+                    typeof node.split.ratio === "number" && node.split.ratio > 0.05 && node.split.ratio < 0.95
+                        ? node.split.ratio
+                        : 0.5;
+
+                return {
+                    type: "split",
+                    direction: node.split.direction === "vertical" ? "vertical" : "horizontal",
+                    ratio,
+                    before,
+                    after,
+                };
+            }
+
+            return before ?? after;
+        }
+
+        return null;
+    };
+
+    const tiled = (window.layers ?? []).find((each) => each.kind === "tiled") ?? (window.layers ?? [])[0];
+    const parsed = convert(tiled?.layout);
+
+    if (parsed !== null) return parsed;
+
+    // Fallback when a Rex server omits `layout`: place terminal blocks side by side evenly.
+    let tree: LayoutNode = { type: "leaf", block: terminalBlocks[0]! };
+
+    for (let i = 1; i < terminalBlocks.length; i++) {
+        tree = {
+            type: "split",
+            direction: "horizontal",
+            ratio: i / (i + 1),
+            before: tree,
+            after: { type: "leaf", block: terminalBlocks[i]! },
+        };
+    }
+
+    return tree;
+}
+
+/**
+ * Normalizes VT output from `com.superlogical.terminal.format` so cursor placement stays aligned
+ * even when Rex's viewport has more rows than the browser's `xterm.js` viewport.
+ *
+ * Rex's VT formatter pads the viewport with trailing empty `\r\n` lines up to Rex's row count and
+ * appends an absolute `CSI <row>;<col>H` cursor position at the end. Writing those trailing empty
+ * lines into a shorter browser viewport scrolls the prompt into scrollback and strands the cursor
+ * rows below it. Stripping trailing empty rows and positioning the cursor relative to the last
+ * content line keeps the cursor on the exact line across any viewport height.
+ */
+export function normalizeVtSnapshot(content: string, targetRows = 0): string {
+    const cup = /\u001b\[(\d+);(\d+)H$/.exec(content);
+
+    if (cup === null) return content;
+
+    const cupRow = Number(cup[1]);
+    const cupCol = Number(cup[2]);
+    const body = content.slice(0, cup.index);
+    const altScreen = /\u001b\[\?(?:47|1047|1049)h/.test(body);
+    const lines = body.split("\r\n");
+
+    let trailingEmpty = 0;
+
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const plain = lines[i]!.replace(/\u001b\[0?m/g, "");
+        if (plain === "") trailingEmpty++;
+        else break;
+    }
+
+    if (!altScreen && trailingEmpty === 0) return content;
+
+    const nonEmptyCount = lines.length - trailingEmpty;
+
+    if (nonEmptyCount === 0) {
+        return `\u001b[${cupRow};${cupCol}H`;
+    }
+
+    const keepCount = cupRow > nonEmptyCount && cupRow <= lines.length ? cupRow : nonEmptyCount;
+    const trimmed = lines.slice(0, keepCount);
+    // Alt screen never has scrollback, so `lines.length` is always Rex's exact viewport height and
+    // `keepCount - cupRow` is always the exact relative distance up to the cursor row.
+    const canMoveUp = altScreen || (targetRows > 0 && lines.length <= targetRows);
+    const up = canMoveUp && cupRow < keepCount ? keepCount - cupRow : 0;
+    const move = `${up > 0 ? `\u001b[${up}A` : ""}\u001b[${cupCol}G`;
+
+    return `${trimmed.join("\r\n")}${move}`;
+}
+
+/** Parses an OSC 7501 payload (`status=blocked;msg=...`, `done`, or JSON) into a normalized status + detail. */
+export function parseOsc7501(raw: string): { status: string; detail: string } | null {
+    const trimmed = raw.trim();
+    if (trimmed === "") return null;
+
+    if (trimmed.startsWith("{")) {
+        try {
+            const obj = JSON.parse(trimmed) as { status?: string; state?: string; message?: string; detail?: string };
+            const status = String(obj.status ?? obj.state ?? "").toLowerCase();
+            if (status === "") return null;
+
+            return { status, detail: String(obj.message ?? obj.detail ?? "") };
+        } catch {
+            return null;
+        }
+    }
+
+    const parts = trimmed.split(";").map((each) => each.trim()).filter(Boolean);
+    let status = "";
+    let detail = "";
+
+    for (const part of parts) {
+        const eq = part.indexOf("=");
+        if (eq < 0) {
+            if (status === "") status = part.toLowerCase();
+            else if (detail === "") detail = part;
+        } else {
+            const key = part.slice(0, eq).trim().toLowerCase();
+            const val = part.slice(eq + 1).trim();
+            if (key === "status" || key === "state") status = val.toLowerCase();
+            else if (key === "message" || key === "msg" || key === "detail") detail = val;
+        }
+    }
+
+    return status === "" ? null : { status, detail };
 }
 
 /** A keydown, as the key event that a Rex terminal takes. */

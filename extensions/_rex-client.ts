@@ -70,12 +70,26 @@ export interface RexBlock {
     label?: string;
 }
 
+/** One node of a Rex layer's split layout tree, as `session.view` reports it. */
+export interface RexLayoutNode {
+    rect?: number[];
+    block_id?: string | null;
+    split?: {
+        split_id?: string | null;
+        direction?: "horizontal" | "vertical";
+        ratio?: number;
+        before?: RexLayoutNode | null;
+        after?: RexLayoutNode | null;
+    } | null;
+}
+
 /** One window of a session, with the layers that hold its blocks, as `session.view` reports it. */
 export interface RexWindow {
     window_id: string;
     label?: string;
     focused_block_id?: string | null;
-    layers?: Array<{ blocks?: RexBlock[] | null }> | null;
+    zoomed_block_id?: string | null;
+    layers?: Array<{ kind?: string; layout?: RexLayoutNode | null; blocks?: RexBlock[] | null }> | null;
 }
 
 /** One session's windows and their blocks, as `session.view` reports them. */
