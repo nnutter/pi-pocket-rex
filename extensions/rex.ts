@@ -2521,6 +2521,7 @@ export function normalizeVtSnapshot(content: string, targetRows = 0): string {
     const cupRow = Number(cup[1]);
     const cupCol = Number(cup[2]);
     const body = content.slice(0, cup.index);
+    const altScreen = /\u001b\[\?(?:47|1047|1049)h/.test(body);
     const lines = body.split("\r\n");
 
     let trailingEmpty = 0;
@@ -2531,7 +2532,7 @@ export function normalizeVtSnapshot(content: string, targetRows = 0): string {
         else break;
     }
 
-    if (trailingEmpty === 0) return content;
+    if (!altScreen && trailingEmpty === 0) return content;
 
     const nonEmptyCount = lines.length - trailingEmpty;
 
@@ -2541,7 +2542,10 @@ export function normalizeVtSnapshot(content: string, targetRows = 0): string {
 
     const keepCount = cupRow > nonEmptyCount && cupRow <= lines.length ? cupRow : nonEmptyCount;
     const trimmed = lines.slice(0, keepCount);
-    const up = targetRows > 0 && lines.length <= targetRows && cupRow < keepCount ? keepCount - cupRow : 0;
+    // Alt screen never has scrollback, so `lines.length` is always Rex's exact viewport height and
+    // `keepCount - cupRow` is always the exact relative distance up to the cursor row.
+    const canMoveUp = altScreen || (targetRows > 0 && lines.length <= targetRows);
+    const up = canMoveUp && cupRow < keepCount ? keepCount - cupRow : 0;
     const move = `${up > 0 ? `\u001b[${up}A` : ""}\u001b[${cupCol}G`;
 
     return `${trimmed.join("\r\n")}${move}`;

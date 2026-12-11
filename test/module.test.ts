@@ -1722,7 +1722,14 @@ describe("access control", () => {
         const multi = `line 1\r\nline 2\r\nstatus${"\r\n".repeat(20)}\u001b[2;7H`;
         expect(normalizeVtSnapshot(multi, 24)).toBe("line 1\r\nline 2\r\nstatus\u001b[1A\u001b[7G");
 
-        // No trailing empty rows: pass through unchanged.
+        // Alt-screen TUI (e.g. crush) in a 63-row Rex viewport rendered into a 45-row browser:
+        // cursor at row 58, col 6 (4 rows above last non-empty row 62) must move up 4 rows.
+        const crushLines = Array.from({ length: 62 }, (_, i) => (i === 57 ? " !  Go crazy" : `row ${i + 1}`));
+        const crush = `\u001b[?1049h${crushLines.join("\r\n")}\r\n\u001b[58;6H`;
+        const normCrush = normalizeVtSnapshot(crush, 45);
+        expect(normCrush.endsWith("row 62\u001b[4A\u001b[6G")).toBe(true);
+
+        // No trailing empty rows on normal screen: pass through unchanged.
         const full = "row 1\r\nrow 2\u001b[2;6H";
         expect(normalizeVtSnapshot(full, 24)).toBe(full);
     });
