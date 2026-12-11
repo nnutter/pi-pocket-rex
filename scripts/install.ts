@@ -22,6 +22,7 @@ const dryRun = process.argv.includes("--dry-run");
 /** The files that the browser module serves, in the order that they load. */
 const browserModule = [
     "index.js",
+    "rex-terminal.js",
     "terminal.js",
     "picker.js",
     "terminal.css",

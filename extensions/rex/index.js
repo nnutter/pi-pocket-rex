@@ -592,6 +592,7 @@ export default function setup(pocket) {
     const AsPanel = ({ close }) => html`<${Terminal} close=${close} surface="panel" />`;
     const AsPage = ({ close }) => html`<${Terminal} close=${close} surface="page" />`;
 
+    pocket.style("xterm.css");
     pocket.style("terminal.css");
 
     if (canPanel) {

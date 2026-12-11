@@ -19,6 +19,7 @@ export const FILES = [
     "rex.ts",
     "_rex-client.ts",
     "rex/index.js",
+    "rex/rex-terminal.js",
     "rex/terminal.js",
     "rex/picker.js",
     "rex/terminal.css",
