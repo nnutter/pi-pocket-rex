@@ -5,7 +5,7 @@
 /** The version of `pocket` this module was written for. */
 export const pocketApi = 1;
 
-import { TerminalView, endedQuietly, keyboardShown, restingHeight, visibleHeight } from "./terminal.js";
+import { TerminalView, endedQuietly, keyboardShown, restingHeight, visibleHeight, whereName } from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, SESSION_ICON, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
@@ -608,6 +608,10 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
           ? "is-ended"
           : "is-alive";
 
+    // What the terminal is, under the machine's name: the window or pane that it shows, or what it is doing while it
+    // has no name yet.
+    const where = whereName(state);
+
     const pickInPlace = (host, win) => {
         globalThis.localStorage?.setItem(
             targetKeyOf(pocket),
@@ -662,15 +666,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
             </div>
             <button
                 class="gt-where-btn"
-                title=${[state.host, state.session].filter(Boolean).join(" · ") || "Switch session"}
+                title=${[state.host, where].filter(Boolean).join(" · ") || "Switch session"}
                 onClick=${() => setSwitcherOpen((prev) => !prev)}
             >
                 <span class="gt-status-dot ${statusClass}" aria-hidden="true"></span>
                 <span class="gt-where-text">
-                    ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host &&
-                    state.session
+                    ${state.host ? html`<span class="gt-where-host">${state.host}</span>` : null}${state.host && where
                         ? " · "
-                        : ""}${state.session || (state.connecting ? "Connecting…" : "Terminal")}
+                        : ""}${where}
                 </span>
                 <span class="gt-where-caret" aria-hidden="true">${switcherOpen ? "▴" : "▾"}</span>
             </button>

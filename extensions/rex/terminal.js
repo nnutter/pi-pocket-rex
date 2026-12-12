@@ -17,6 +17,14 @@ export function visibleHeight({ top, bottom }, { top: viewTop, height: viewHeigh
 }
 
 /**
+ * What the bar calls the terminal: the window or pane that it shows, or what it is doing while it has no name yet. A
+ * terminal that a page has not opened is connecting, and not a terminal that cannot be named.
+ */
+export function whereName(state) {
+    return state.session || (state.connecting === false ? "Terminal" : "Connecting…");
+}
+
+/**
  * Whether a shell ended the way a person ends one, and so whether its panel goes without a word.
  */
 export function endedQuietly(state) {
@@ -439,7 +447,8 @@ export class TerminalView {
             host: answer.terminal.hostLabel ?? "",
             hostKey: this.#hostKey ?? "",
             sessionId: this.#sessionId ?? "",
-            session: answer.terminal.title ?? "",
+            // The name that the terminal shows from the first frame: the window's name, or the shell's own.
+            session: answer.terminal.shellTitle ?? "",
             pane: answer.terminal.block ?? "",
             panes: Array.isArray(answer.panes) ? answer.panes : [],
             layout: answer.layout ?? null,

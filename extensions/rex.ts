@@ -86,7 +86,6 @@ interface Terminal {
     cols: number;
     rows: number;
     createdAt: number;
-    title: string;
     /**
      * The name that the program in the shell gives itself, for a shell that this module did not make: the name of
      * the window is the person’s own, and the shell’s own name says what runs in it.
@@ -1417,7 +1416,6 @@ export default function createRex(host: Host | null, web: Web) {
             block: terminal.blockId,
             cols: terminal.cols,
             rows: terminal.rows,
-            title: terminal.title,
             alive: terminal.alive,
             exitCode: terminal.exitCode,
             signal: terminal.signal,
@@ -1513,8 +1511,6 @@ export default function createRex(host: Host | null, web: Web) {
         }
 
         if (latest !== "") {
-            terminal.title = latest;
-
             if (!terminal.owned) {
                 terminal.shellTitle = latest;
                 shellTitles.set(terminal.blockId, { title: latest, at: Date.now() });
@@ -1685,7 +1681,6 @@ export default function createRex(host: Host | null, web: Web) {
             cols,
             rows,
             createdAt: Date.now(),
-            title: "",
             shellTitle,
             alive: true,
             endedAt: null,

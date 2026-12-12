@@ -6,7 +6,7 @@
  * and a keyboard that covers all of it.
  */
 import { describe, expect, test } from "bun:test";
-import { visibleHeight } from "../extensions/rex/terminal.js";
+import { visibleHeight, whereName } from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -29,6 +29,23 @@ describe("the part of a box that is in sight", () => {
 
     test("keeps a box that fits inside the part that is left, and no more", () => {
         expect(visibleHeight({ top: 100, bottom: 300 }, { top: 0, height: 800 })).toBe(200);
+    });
+});
+
+describe("the name in the bar", () => {
+    test("names the window or the pane that the terminal shows", () => {
+        expect(whereName({ host: "frame", session: "close@pi-pocket-rex", connecting: false })).toBe("close@pi-pocket-rex");
+        expect(whereName({ host: "frame", session: "vim README.md", connecting: false })).toBe("vim README.md");
+    });
+
+    test("says that it is connecting until it has a name", () => {
+        // A page that has not opened a terminal yet, and one whose open has not answered.
+        expect(whereName({})).toBe("Connecting…");
+        expect(whereName({ host: "frame", connecting: true })).toBe("Connecting…");
+    });
+
+    test("names no terminal only when an open answered with none", () => {
+        expect(whereName({ host: "frame", connecting: false })).toBe("Terminal");
     });
 });
 
