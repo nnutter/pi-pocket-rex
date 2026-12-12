@@ -123,14 +123,16 @@ export class TerminalView {
 
     #onActivate;
     #onSoftKey;
+    #onHardKey;
 
-    constructor(pocket, { container, onState, onClose, onActivate, onSoftKey, target, forgetTarget }) {
+    constructor(pocket, { container, onState, onClose, onActivate, onSoftKey, onHardKey, target, forgetTarget }) {
         this.#pocket = pocket;
         this.#container = container;
         this.#onState = onState;
         this.#onClose = onClose;
         this.#onActivate = onActivate ?? null;
         this.#onSoftKey = onSoftKey ?? null;
+        this.#onHardKey = onHardKey ?? null;
         this.#target = target ?? (() => ({}));
         this.#forgetTarget = forgetTarget ?? (() => {});
         this.#font = Number(globalThis.localStorage?.getItem("x.rex.font")) || 13;
@@ -207,6 +209,11 @@ export class TerminalView {
         // leaves the window as tall as it was.
         on("rex-soft-key", () => {
             this.#onSoftKey?.();
+        });
+
+        // A key that a keyboard under a person's hands sent, which says that the row of keys is not wanted.
+        on("rex-hard-key", () => {
+            this.#onHardKey?.();
         });
 
         on("rex-clipboard-write", (event) => {

@@ -136,15 +136,13 @@ function useSoftKeyboard(pocket) {
             }, 0);
 
         /*
-         * Chrome on Android tells the page where the keyboard is, and that it has gone: a floating one is a rect of its
-         * own, and an empty one is no keyboard at all. It does not say whether a keyboard is a soft one, so it is only
-         * the way that the row learns that the keyboard has gone.
+         * Chrome on Android says where the keyboard is -- a floating one is a rect of its own -- and says when it has
+         * gone. It does not say which kind of keyboard it is, so a press that names its own key takes the row away
+         * again: that is a keyboard under a person's hands, and it has the keys that the row would give.
          */
         const board = globalThis.navigator?.virtualKeyboard;
         const onGeometry = () => {
-            if ((board?.boundingRect?.height ?? 0) > 0) return;
-
-            screen.current = false;
+            screen.current = (board?.boundingRect?.height ?? 0) > 0 && typing();
 
             check();
         };
@@ -166,7 +164,7 @@ function useSoftKeyboard(pocket) {
         };
     }, []);
 
-    /** Puts the row away because a person did, whatever the window is still measuring. */
+    /** Puts the row away because a person did, or because a keyboard under their hands has the keys that it would give. */
     const away = () => {
         screen.current = false;
         wasUp.current = false;
@@ -238,7 +236,7 @@ function useVisibleRoom(pocket, root) {
 }
 
 /** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
-function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey }) {
+function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey, onHardKey }) {
     const { html, useEffect, useRef, useState } = pocket;
     const box = useRef(null);
     const viewRef = useRef(null);
@@ -256,6 +254,7 @@ function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActiva
             onClose: () => onClosePane?.(block),
             onActivate: () => onActivate?.(block, view),
             onSoftKey: () => onSoftKey?.(),
+            onHardKey: () => onHardKey?.(),
             target: () => ({ host: hostKey, session: sessionId, block }),
             forgetTarget: () => {},
         });
@@ -310,7 +309,7 @@ function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActiva
 }
 
 /** Recursively renders Rex's split tree (`horizontal` / `vertical`) with exact ratios. */
-function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey }) {
+function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey, onHardKey }) {
     const { html } = pocket;
 
     if (node === null || node === undefined) return null;
@@ -329,6 +328,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
             onClosePane=${onClosePane}
             onLayoutChange=${onLayoutChange}
             onSoftKey=${onSoftKey}
+            onHardKey=${onHardKey}
         />`;
     }
 
@@ -349,6 +349,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
                 onClosePane=${onClosePane}
                 onLayoutChange=${onLayoutChange}
                 onSoftKey=${onSoftKey}
+                onHardKey=${onHardKey}
             />
         </div>
         <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
@@ -364,6 +365,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
                 onClosePane=${onClosePane}
                 onLayoutChange=${onLayoutChange}
                 onSoftKey=${onSoftKey}
+                onHardKey=${onHardKey}
             />
         </div>
     </div>`;
@@ -490,6 +492,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
             },
             onClose: () => closeNow.current(),
             onSoftKey: () => raiseRow(),
+            onHardKey: () => putRowAway(),
             keyboardUp: () => keyboardRef.current,
             target: () => (ownFirst.current ? ownTarget() : target()),
             forgetTarget: () => forgetTarget(),
@@ -770,6 +773,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                       onClosePane=${(block) => void view()?.closePane(block)}
                       onLayoutChange=${handleLeafLayoutChange}
                       onSoftKey=${raiseRow}
+                      onHardKey=${putRowAway}
                   />`
                 : null}
             ${switcherOpen

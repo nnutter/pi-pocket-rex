@@ -258,8 +258,15 @@ export class RexTerminalElement extends BaseElement {
         // Intercept OS shortcuts on Apple keyboards (Cmd+B, Cmd+K, Cmd+C, Cmd+V) so Pi Pocket and the
         // browser keep them, while Control always goes to the shell.
         term.attachCustomKeyEventHandler((event) => {
-            // A hardware keyboard says that it pressed a key; one on the screen only says which text it typed.
-            if (event.type === "keydown") this.#pressed = true;
+            /*
+             * A press that names its own key is a keyboard under a person's hands. A keyboard on the screen does not
+             * name its keys: Android announces each one as an unnamed press (keyCode 229), and some send only the text,
+             * with no press at all. Only the first kind says that the shell's own row of keys is not wanted.
+             */
+            if (event.type === "keydown" && event.key !== "Unidentified" && event.keyCode !== 229) {
+                this.#pressed = true;
+                this.#emit("rex-hard-key", {});
+            }
 
             if (APPLE && event.metaKey) return false;
 
