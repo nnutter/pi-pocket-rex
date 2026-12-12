@@ -492,6 +492,38 @@ export default function createRex(host: Host | null, web: Web) {
         }
     }
 
+    /**
+     * Says that a pane of a conversation's window is gone, because a person closed it.
+     *
+     * The window stays the conversation's while another pane of it is still there: the next terminal of that
+     * conversation comes back to the pane that is left, rather than opening a second window beside a window that a
+     * person kept. The conversation gets a new window only when the closed pane was the last one that it had, since a
+     * window that holds no shell of the conversation's is not a window to come back to.
+     */
+    function forgetClosedPane(hostKey: string, blockId: string): void {
+        const found = ledger.get(hostKey);
+
+        if (found === undefined) return;
+
+        for (const [conversation, said] of found.conversations) {
+            if (said.block !== blockId && !said.panes.includes(blockId)) continue;
+
+            const left = said.panes.filter((each) => each !== blockId);
+
+            if (left.length === 0) {
+                found.conversations.delete(conversation);
+            } else {
+                said.panes = left;
+
+                if (said.block === blockId) said.block = left[0]!;
+            }
+
+            saveLedger();
+
+            return;
+        }
+    }
+
     /** The socket that a Rex server on this machine listens on, which is what `rex server status` prints. */
     function defaultSocket(): string {
         const runtime =
@@ -2462,8 +2494,7 @@ export default function createRex(host: Host | null, web: Web) {
 
         await anchor.client.call("block.close", { session_id: anchor.sessionId, block_id: blockId }).catch(() => {});
         forgetBlock(anchor.hostKey, blockId);
-        forgetPane(anchor.hostKey, blockId);
-        forgetWindow(anchor.hostKey, blockId);
+        forgetClosedPane(anchor.hostKey, blockId);
 
         const found = await panesOf(anchor.client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
             windowLabel: anchor.windowLabel,

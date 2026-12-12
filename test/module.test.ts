@@ -170,12 +170,15 @@ function ledgerOf(state: string): Record<string, Record<string, string[]>> {
 }
 
 /** The windows that the ledger holds for the conversations, by the machine that holds them. */
-function conversationsOf(
-    state: string,
-): Record<string, Record<string, { session: string; window: string; block: string; title: string; folder: string }>> {
+function conversationsOf(state: string): Record<
+    string,
+    Record<string, { session: string; window: string; block: string; title: string; folder: string; panes: string[] }>
+> {
     const held = JSON.parse(readFileSync(join(state, "rex", "made.json"), "utf8")) as Record<string, unknown>;
-    const kept: Record<string, Record<string, { session: string; window: string; block: string; title: string; folder: string }>> =
-        {};
+    const kept: Record<
+        string,
+        Record<string, { session: string; window: string; block: string; title: string; folder: string; panes: string[] }>
+    > = {};
 
     for (const [host, made] of Object.entries(held)) {
         if (made === null || typeof made !== "object" || Array.isArray(made)) continue;
@@ -184,13 +187,22 @@ function conversationsOf(
 
         if (told === undefined || told === null || typeof told !== "object") continue;
 
-        const conversations: Record<string, { session: string; window: string; block: string; title: string; folder: string }> =
-            {};
+        const conversations: Record<
+            string,
+            { session: string; window: string; block: string; title: string; folder: string; panes: string[] }
+        > = {};
 
         for (const [conversation, found] of Object.entries(told)) {
             if (found === null || typeof found !== "object") continue;
 
-            const said = found as { session?: string; window?: string; block?: string; title?: string; folder?: string };
+            const said = found as {
+                session?: string;
+                window?: string;
+                block?: string;
+                title?: string;
+                folder?: string;
+                panes?: unknown;
+            };
 
             if (typeof said.session !== "string" || typeof said.window !== "string") continue;
             if (typeof said.block !== "string" || typeof said.title !== "string") continue;
@@ -202,6 +214,7 @@ function conversationsOf(
                 block: said.block,
                 title: said.title,
                 folder: said.folder,
+                panes: Array.isArray(said.panes) ? said.panes.map(String) : [said.block],
             };
         }
 
@@ -1678,6 +1691,59 @@ describe("access control", () => {
         expect(closed.ok).toBe(true);
         expect(methods(server)).toContain("block.close");
     });
+
+    test("keeps the window of a conversation when one pane of it closes", async () => {
+        const server = serve({
+            windows: {
+                "session:1": [
+                    {
+                        window_id: "window:1",
+                        label: "Here",
+                        blocks: [
+                            { block_id: "block:1", creator_name: "com.superlogical.terminal", label: "Here" },
+                            { block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Here 2" },
+                        ],
+                    },
+                ],
+            },
+        });
+        const fake = module(server, {
+            ledger: {
+                [server.url]: {
+                    blocks: { "session:1": ["block:1", "block:2"] },
+                    conversations: {
+                        "7": {
+                            session: "session:1",
+                            window: "window:1",
+                            block: "block:1",
+                            title: "Here",
+                            folder: root,
+                            panes: ["block:1", "block:2"],
+                        },
+                    },
+                },
+            },
+        });
+        const first = await open(fake, server);
+
+        expect(first.terminal.block).toBe("block:1");
+
+        await fake.call({
+            method: "DELETE",
+            path: "terminals/:id/panes/:block",
+            params: { id: first.terminal.id, block: "block:1" },
+        });
+
+        // The pane that is left is the pane that the conversation comes back to, in the window that it already had.
+        expect(conversationsOf(fake.state)[server.url]?.["7"]).toMatchObject({ block: "block:2", panes: ["block:2"] });
+
+        server.requests.length = 0;
+
+        const second = await open(fake, server);
+
+        expect(second.terminal).toMatchObject({ block: "block:2", session: "session:1" });
+        expect(methods(server)).not.toContain("session.new_window");
+    }, 30_000);
 
     test("forwards OSC 7501 blocked/error/done status into Pi Pocket notices and /rex command works", async () => {
         expect(parseOsc7501("status=blocked;msg=Needs password")).toEqual({ status: "blocked", detail: "Needs password" });
