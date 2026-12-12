@@ -3,8 +3,8 @@
  * name, each with the sessions under it, and a word for the one that will not answer.
  */
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import createRex from "../extensions/rex.ts";
 import { fakeRex, type FakeRex } from "./fake-rex.ts";
@@ -31,7 +31,11 @@ function serve(options: Parameters<typeof fakeRex>[0] = {}): FakeRex {
     return server;
 }
 
-function module(settings: Record<string, string> = {}, ledger?: Record<string, unknown>): FakeWeb {
+function module(
+    settings: Record<string, string> = {},
+    ledger?: Record<string, unknown>,
+    sessions: Array<{ id: number; cwd: string; title?: string }> = [],
+): FakeWeb & { state: string } {
     // A module remembers what it made in Pi Pocket's data folder, so a test gets a folder of its own: the tests of
     // this repository never write into the folder of the person who runs them.
     const state = mkdtempSync(join(tmpdir(), "rex-state-"));
@@ -44,12 +48,32 @@ function module(settings: Record<string, string> = {}, ledger?: Record<string, u
         writeFileSync(join(state, "rex", "made.json"), JSON.stringify(ledger));
     }
 
-    const fake = fakeWeb({ settings });
+    const fake = fakeWeb({
+        settings,
+        sessions: sessions.map((each) => ({ ...each, title: each.title ?? "Here", archived: false, updatedAt: 0 })),
+    });
 
     made.push(fake);
     createRex(fake.host as never, fake.web);
 
-    return fake;
+    return Object.assign(fake, { state });
+}
+
+/** What the module wrote down that it made on a machine, as the next run of it reads the file. */
+function ledgerOf(
+    state: string,
+    host: string,
+): { blocks: Record<string, string[]>; conversations: Record<string, { block: string; panes?: string[] }> } {
+    try {
+        const held = JSON.parse(readFileSync(join(state, "rex", "made.json"), "utf8")) as Record<string, unknown>;
+
+        return (held[host] as { blocks: Record<string, string[]>; conversations: Record<string, { block: string }> }) ?? {
+            blocks: {},
+            conversations: {},
+        };
+    } catch {
+        return { blocks: {}, conversations: {} };
+    }
 }
 
 interface HostRow {
@@ -401,4 +425,168 @@ test("lists no host at all when this machine has no server and the settings name
     const fake = module({ local: join("/nonexistent", "rex", "server.sock") });
 
     expect(await hosts(fake)).toEqual([]);
+});
+
+/** One window of a session, with a shell in each of the blocks that it is given. */
+function windowOf(windowId: string, label: string, blocks: string[]) {
+    return {
+        window_id: windowId,
+        label,
+        blocks: blocks.map((block) => ({ block_id: block, creator_name: "com.superlogical.terminal", label })),
+    };
+}
+
+/**
+ * The window and shell that a restart left the conversation of these tests, in the session that Pi Pocket keeps on
+ * this machine. Its panes are the blocks that this module made in the window.
+ */
+function ownedWindow(server: FakeRex, panes: string[] = ["block:1"]): Record<string, unknown> {
+    return {
+        [server.url]: {
+            blocks: { "session:1": [...panes] },
+            conversations: {
+                "7": {
+                    session: "session:1",
+                    window: "window:1",
+                    block: panes[0]!,
+                    title: "Here",
+                    folder: homedir(),
+                    panes,
+                },
+            },
+        },
+    };
+}
+
+/** The terminal that a conversation opens, in the session that Pi Pocket keeps. */
+async function shell(fake: FakeWeb, host: string): Promise<{ id: string; block: string }> {
+    const answer = await fake.call<{ terminal: { id: string; block: string } }>({
+        method: "POST",
+        path: "terminals",
+        body: { host, conversation: 7, cols: 40, rows: 6 },
+    });
+
+    return answer.terminal;
+}
+
+/** The terminals that the module holds now. */
+async function terminals(fake: FakeWeb): Promise<unknown[]> {
+    return (await fake.call<{ terminals: unknown[] }>({ method: "GET", path: "terminals" })).terminals;
+}
+
+/** A close, as the picker sends it: the machine, what to close, and the row's own ids. */
+async function close(fake: FakeWeb, host: string, what: Record<string, unknown>): Promise<void> {
+    await fake.call({ method: "POST", path: "close", body: { host, ...what } });
+}
+
+test("closes a pane, a window, or a session with Rex's own method for each", async () => {
+    const local = serve({
+        sessions: [
+            { session_id: "session:1", label: "one" },
+            { session_id: "session:2", label: "two" },
+            { session_id: "session:3", label: "three" },
+        ],
+        windows: {
+            "session:1": [windowOf("window:1", "one", ["block:1"])],
+            "session:2": [windowOf("window:2", "two", ["block:2"])],
+            "session:3": [windowOf("window:3", "three", ["block:3"])],
+        },
+    });
+    const fake = module({ local: local.url });
+
+    await close(fake, local.url, { kind: "pane", session: "session:1", block: "block:1" });
+    await close(fake, local.url, { kind: "window", session: "session:2", window: "window:2" });
+    await close(fake, local.url, { kind: "session", session: "session:3" });
+
+    expect(local.requests.find((each) => each.method === "block.close")?.payload).toEqual({
+        session_id: "session:1",
+        block_id: "block:1",
+    });
+    expect(local.requests.find((each) => each.method === "session.close_window")?.payload).toEqual({
+        session_id: "session:2",
+        window_id: "window:2",
+    });
+    expect(local.requests.find((each) => each.method === "session.destroy")?.payload).toEqual({
+        session_id: "session:3",
+    });
+
+    // A window that is gone leaves its session, which Rex keeps; a session that is gone leaves nothing.
+    const after = await hosts(fake);
+
+    expect(after[0]!.sessions.map((session) => session.id)).toEqual(["session:1", "session:2"]);
+    expect(after[0]!.sessions.every((session) => session.windows.length === 0)).toBe(true);
+});
+
+test("ends the terminal that a person closed, and forgets the window that it held", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: { "session:1": [windowOf("window:1", "Here", ["block:1"])] },
+        screen: "seeded\r\n",
+    });
+    const fake = module({ local: local.url }, ownedWindow(local), [{ id: 7, cwd: homedir() }]);
+    const opened = await shell(fake, local.url);
+
+    expect(opened.block).toBe("block:1");
+
+    local.requests.length = 0;
+
+    await close(fake, local.url, { kind: "pane", session: "session:1", block: "block:1" });
+
+    // The terminal goes, so that the page says that the shell ended and opens another one.
+    expect(await terminals(fake)).toEqual([]);
+    expect(ledgerOf(fake.state, local.url).blocks["session:1"]).not.toContain("block:1");
+    expect(ledgerOf(fake.state, local.url).conversations["7"]).toBeUndefined();
+
+    // No terminal is in the session any more, so the connection steps out of it.
+    expect(local.requests.some((each) => each.method === "session.detach")).toBe(true);
+});
+
+test("ends every terminal in a window that a person closed, and the conversation's window with it", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: { "session:1": [windowOf("window:1", "Here", ["block:1", "block:2"])] },
+        screen: "seeded\r\n",
+    });
+    const fake = module({ local: local.url }, ownedWindow(local, ["block:1", "block:2"]), [{ id: 7, cwd: homedir() }]);
+    const opened = await shell(fake, local.url);
+
+    expect(opened.block).toBe("block:1");
+
+    await close(fake, local.url, { kind: "window", session: "session:1", window: "window:1" });
+
+    // The shell of the pane and the other pane of the window both end, and the conversation gets a new window.
+    expect(await terminals(fake)).toEqual([]);
+    expect(ledgerOf(fake.state, local.url).blocks["session:1"]).toEqual([]);
+    expect(ledgerOf(fake.state, local.url).conversations["7"]).toBeUndefined();
+});
+
+test("ends the terminals of a session that a person closed, and the session with them", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: { "session:1": [windowOf("window:1", "Here", ["block:1"])] },
+        screen: "seeded\r\n",
+    });
+    const fake = module({ local: local.url }, ownedWindow(local), [{ id: 7, cwd: homedir() }]);
+
+    await shell(fake, local.url);
+    await close(fake, local.url, { kind: "session", session: "session:1" });
+
+    expect(await terminals(fake)).toEqual([]);
+    expect(await hosts(fake)).toMatchObject([{ sessions: [] }]);
+
+    // The session and every window of it go from the ledger, so that the next terminal makes a new session.
+    expect(ledgerOf(fake.state, local.url).blocks["session:1"]).toBeUndefined();
+    expect(ledgerOf(fake.state, local.url).conversations).toEqual({});
+});
+
+test("refuses a close that names no row to close", async () => {
+    const local = serve({
+        sessions: [{ session_id: "session:1", label: "Pi Pocket" }],
+        windows: { "session:1": [windowOf("window:1", "Here", ["block:1"])] },
+    });
+    const fake = module({ local: local.url });
+
+    await expect(close(fake, local.url, { kind: "window", session: "session:1" })).rejects.toThrow("window id");
+    await expect(close(fake, local.url, { kind: "pane", session: "session:1" })).rejects.toThrow("pane block id");
+    await expect(close(fake, local.url, { kind: "everything", session: "session:1" })).rejects.toThrow("Unknown close kind");
 });

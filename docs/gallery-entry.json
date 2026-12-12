@@ -1,7 +1,7 @@
 {
     "name": "rex",
     "title": "Rex",
-    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
+    "description": "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split panes, close a session, window, or pane, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
     "tags": [
         "terminal",
         "shell",
@@ -18,14 +18,14 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "71f7420c330ea931259204e8af23a7623aeda683",
+        "commit": "e29333f9557b3b27eb30465d737800b39ef2a7b5",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "712803337a61be1a09946d5b2aff2a90ca63ff673dc662275ec762cda4c8edb0",
-            "size": 118289
+            "sha256": "949953e9036105b6a43bef9f8f78fd56337f9b8c101bc582729c6081eeb332ad",
+            "size": 126527
         },
         {
             "name": "_rex-client.ts",
@@ -34,8 +34,8 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "1bd8b9bd870363b26d3b63c8690b69354e228974003b4536d8912cd91e26a9dd",
-            "size": 40959
+            "sha256": "ae1e7218eb20a5cc3a2944c13833b8d1ae5061883ceda65a4ae5b3177b1ab461",
+            "size": 44935
         },
         {
             "name": "rex/rex-terminal.js",
@@ -44,18 +44,18 @@
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "fcadb8aa89c3294ee8323ec37a9c0e95331ece367df478b1269b194f099ddece",
-            "size": 19611
+            "sha256": "c5838be5c176fc07d3ce11ef93ce3d9ed7b30201f5ddd463c53e941a58d9086c",
+            "size": 21948
         },
         {
             "name": "rex/picker.js",
-            "sha256": "182bd23ab76736164bc01a3fc9a75f15f914f9c737983a8ae6e88b865d2a589f",
-            "size": 33014
+            "sha256": "866edd51c43f4b24e0903b53f0d5a3e58552a55464e0ee0bdf63ea94c5683040",
+            "size": 42035
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "d9cd03199aab2b0ba8b47ee367eeac5ab1aa875c5ad2edd97cd7c3dddf6eb3a9",
-            "size": 29559
+            "sha256": "3eff4cfd40745a6c8ecbf269f3cf1cfa8163e89d07f908f46acad9884af43bf4",
+            "size": 30604
         },
         {
             "name": "rex/xterm.js",
@@ -102,6 +102,7 @@
             "POST machines",
             "POST sessions",
             "POST rename",
+            "POST close",
             "POST terminals",
             "GET terminals/:id",
             "GET terminals/:id/panes",

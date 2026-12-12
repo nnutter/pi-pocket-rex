@@ -17,6 +17,14 @@ export function visibleHeight({ top, bottom }, { top: viewTop, height: viewHeigh
 }
 
 /**
+ * What the bar calls the terminal: the window or pane that it shows, or what it is doing while it has no name yet. A
+ * terminal that a page has not opened is connecting, and not a terminal that cannot be named.
+ */
+export function whereName(state) {
+    return state.session || (state.connecting === false ? "Terminal" : "Connecting…");
+}
+
+/**
  * Whether a shell ended the way a person ends one, and so whether its panel goes without a word.
  */
 export function endedQuietly(state) {
@@ -71,6 +79,10 @@ export class TerminalView {
     #opening = false;
     #destroyed = false;
     #flashTimer = null;
+    #closeTimer = null;
+    #switching = false;
+    #held = null;
+    #again = false;
     #waiting = [];
     #sending = false;
     #reading = false;
@@ -362,7 +374,7 @@ export class TerminalView {
 
                     this.#publish({ alive: false, exitCode: code, signal });
 
-                    if (endedQuietly({ exitCode: code, signal })) setTimeout(() => this.#onClose?.(), 250);
+                    if (endedQuietly({ exitCode: code, signal })) this.#closeSoon(id);
                 }),
                 this.#pocket.on("notice", ({ id, kind, message }) => {
                     if (id !== "" && id !== this.#id) return;
@@ -414,6 +426,12 @@ export class TerminalView {
             if (!this.#destroyed) this.#publish({ error: error.message, connecting: false });
         } finally {
             this.#opening = false;
+
+            // A switch that landed while this open was reading the pick is the open that comes after it.
+            if (this.#again) {
+                this.#again = false;
+                await this.switchTarget();
+            }
         }
     }
 
@@ -422,13 +440,15 @@ export class TerminalView {
         this.#hostKey = answer.terminal.host ?? null;
         this.#sessionId = answer.terminal.session ?? null;
         this.#seq = answer.snapshot?.seq ?? 0;
+        this.#held = null;
 
         this.#publish({
             id: this.#id,
             host: answer.terminal.hostLabel ?? "",
             hostKey: this.#hostKey ?? "",
             sessionId: this.#sessionId ?? "",
-            session: answer.terminal.title ?? "",
+            // The name that the terminal shows from the first frame: the window's name, or the shell's own.
+            session: answer.terminal.shellTitle ?? "",
             pane: answer.terminal.block ?? "",
             panes: Array.isArray(answer.panes) ? answer.panes : [],
             layout: answer.layout ?? null,
@@ -459,6 +479,23 @@ export class TerminalView {
         }
 
         requestAnimationFrame(() => this.#el?.fit(true));
+    }
+
+    /**
+     * Closes the panel when the shell that it showed ended by itself, unless the page has moved to another shell in the
+     * meantime, or a person asked for that end: a shell that a person closed in the picker ends too, and the page opens
+     * what is left instead.
+     */
+    #closeSoon(id) {
+        clearTimeout(this.#closeTimer);
+
+        this.#closeTimer = setTimeout(() => {
+            this.#closeTimer = null;
+
+            if (this.#destroyed || this.#switching || this.#held === id || this.#id !== id) return;
+
+            this.#onClose?.();
+        }, 250);
     }
 
     async #refresh(fresh = false) {
@@ -567,10 +604,39 @@ export class TerminalView {
         }
     }
 
+    /**
+     * Says that the shell that is shown is about to end because a person asked for it, so that its end does not close
+     * the panel under the picker. The page that asked opens another shell in its place.
+     */
+    hold() {
+        this.#held = this.#id;
+        clearTimeout(this.#closeTimer);
+        this.#closeTimer = null;
+    }
+
     /** Re-opens on whatever target is now stored in localStorage (used by the in-place quick switcher). */
     async switchTarget() {
         if (this.#destroyed) return;
-        await this.open(false);
+
+        // A shell that the picker closed has already ended, and that end must not close the panel under the picker: the
+        // page moves to the target that is left.
+        clearTimeout(this.#closeTimer);
+        this.#closeTimer = null;
+
+        // An open that is in flight read the pick when it started, so a switch that lands during it comes after it.
+        if (this.#opening) {
+            this.#again = true;
+
+            return;
+        }
+
+        this.#switching = true;
+
+        try {
+            await this.open(false);
+        } finally {
+            this.#switching = false;
+        }
     }
 
     destroy() {
@@ -578,6 +644,7 @@ export class TerminalView {
         clearTimeout(this.#grabTimer);
         clearTimeout(this.#focusTimer);
         clearTimeout(this.#flashTimer);
+        clearTimeout(this.#closeTimer);
 
         for (const stop of this.#eventStops.splice(0)) stop();
         for (const stop of this.#stops.splice(0)) stop();

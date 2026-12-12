@@ -3,7 +3,7 @@
  * markup, which the browser test in `browser.test.ts` runs.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chosen, filtered, iconPathOf, targetKeyOf } from "../extensions/rex/picker.js";
+import { chosen, filtered, iconPathOf, showsClosed, targetKeyOf, withoutClosed } from "../extensions/rex/picker.js";
 
 interface Host {
     key: string;
@@ -13,7 +13,11 @@ interface Host {
     local: boolean;
     online: boolean;
     error?: string;
-    sessions: Array<{ id: string; label: string; windows?: Array<{ id: string; label: string; block: string }> }>;
+    sessions: Array<{
+        id: string;
+        label: string;
+        windows?: Array<{ id: string; label: string; block: string; panes?: Array<{ block: string; label: string }> }>;
+    }>;
 }
 
 const work: Host = {
@@ -209,5 +213,107 @@ describe("the icon", () => {
     test("draws a monitor for a name that it does not know", () => {
         expect(iconPathOf("something-new")).toBe(iconPathOf("desktopcomputer"));
         expect(iconPathOf(undefined)).toBe(iconPathOf("desktopcomputer"));
+    });
+});
+
+describe("the close", () => {
+    /** The tree that the picker draws: a session with two windows, and a second session with no window. */
+    const tree: Host[] = [
+        {
+            key: "ws://work",
+            label: "work",
+            icon: "macbook",
+            endpoint: "ws://work",
+            local: false,
+            online: true,
+            sessions: [
+                {
+                    id: "session:1",
+                    label: "calm-pine",
+                    windows: [
+                        {
+                            id: "window:1",
+                            label: "build",
+                            block: "block:1",
+                            panes: [
+                                { block: "block:1", label: "build" },
+                                { block: "block:2", label: "logs" },
+                            ],
+                        },
+                        { id: "window:2", label: "notes", block: "block:3", panes: [{ block: "block:3", label: "notes" }] },
+                    ],
+                },
+                { id: "session:2", label: "quiet-meadow", windows: [] },
+            ],
+        },
+        here,
+    ];
+
+    /** The terminal that a conversation shows: the second pane of the first window. */
+    const now = { host: "ws://work", session: "session:1", block: "block:2" };
+
+    test("says whether the terminal shows what a close ended", () => {
+        // The pane itself, a window that holds it, and the whole session that it is in.
+        expect(showsClosed(now, { host: "ws://work", kind: "pane", session: "session:1", blocks: ["block:2"] })).toBe(true);
+        expect(
+            showsClosed(now, { host: "ws://work", kind: "window", session: "session:1", window: "window:1", blocks: ["block:1", "block:2"] }),
+        ).toBe(true);
+        expect(showsClosed(now, { host: "ws://work", kind: "session", session: "session:1" })).toBe(true);
+
+        // A pane of the same window, another session, another machine, and a surface with no pick.
+        expect(showsClosed(now, { host: "ws://work", kind: "pane", session: "session:1", blocks: ["block:1"] })).toBe(false);
+        expect(showsClosed(now, { host: "ws://work", kind: "session", session: "session:2" })).toBe(false);
+        expect(showsClosed(now, { host: "ws://here", kind: "session", session: "session:1" })).toBe(false);
+        expect(showsClosed(null, { host: "ws://work", kind: "session", session: "session:1" })).toBe(false);
+    });
+
+    test("drops a pane that closed, and makes the pane that is left the one to open", () => {
+        const kept = withoutClosed(tree, {
+            host: "ws://work",
+            kind: "pane",
+            session: "session:1",
+            block: "block:1",
+        }) as Host[];
+        const window = kept[0]!.sessions[0]!.windows![0]!;
+
+        expect(window.panes).toEqual([{ block: "block:2", label: "logs" }]);
+        expect(window.block).toBe("block:2");
+
+        // The other window, the other session, and the other machine keep what they had.
+        expect(kept[0]!.sessions[0]!.windows![1]).toEqual(tree[0]!.sessions[0]!.windows![1]!);
+        expect(kept[0]!.sessions[1]).toEqual(tree[0]!.sessions[1]!);
+        expect(kept[1]).toEqual(tree[1]!);
+    });
+
+    test("drops a pane that closed when it was the last one, so that the window is no longer a tap", () => {
+        const kept = withoutClosed(tree, {
+            host: "ws://work",
+            kind: "pane",
+            session: "session:1",
+            block: "block:3",
+        }) as Host[];
+        const window = kept[0]!.sessions[0]!.windows![1]!;
+
+        expect(window.panes).toEqual([]);
+        expect(window.block).toBe("");
+    });
+
+    test("drops a window that closed, and keeps the session that Rex keeps", () => {
+        const kept = withoutClosed(tree, {
+            host: "ws://work",
+            kind: "window",
+            session: "session:1",
+            window: "window:1",
+        }) as Host[];
+
+        expect(kept[0]!.sessions.map((session) => session.id)).toEqual(["session:1", "session:2"]);
+        expect(kept[0]!.sessions[0]!.windows!.map((window) => window.id)).toEqual(["window:2"]);
+    });
+
+    test("drops a session that closed, with every window of it", () => {
+        const kept = withoutClosed(tree, { host: "ws://work", kind: "session", session: "session:1" }) as Host[];
+
+        expect(kept[0]!.sessions.map((session) => session.id)).toEqual(["session:2"]);
+        expect(kept[1]).toEqual(tree[1]!);
     });
 });

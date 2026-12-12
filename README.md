@@ -43,7 +43,12 @@ session says which machine to open on, and the terminal is this conversation's w
 tap on a **pane** opens the shell that the pane already holds, wherever it is: a shell that a person started in Rex,
 or the pane of another conversation of Pi Pocket. That shell keeps its own program, and the terminal only watches it.
 A window that holds no terminal, such as one a person split for an editor, stays on the list without a tap, because a
-page cannot draw one.
+page cannot draw one. Its cross still closes it, which is the way to end a window that a page cannot show.
+
+A **cross** beside a row ends what the row holds, and asks first, because a tap on a list is too small a thing to end a
+program by. Closing a **pane** ends the program in it; closing a **window** ends every pane in it; and closing a
+**session** ends every window in it. The terminal that showed what was closed opens this conversation's own terminal
+instead. Rex closes a window when its last block leaves, and keeps a session that is left with nothing in it.
 
 The machines come from three places, and two entries for one machine are one row:
 
@@ -77,8 +82,14 @@ There are two ways to the picker, and either one is two taps:
 
 The machine that the terminal is on has a **tick** beside it, and so does the pane that it shows. Tap a session under
 another machine and the terminal opens this conversation's window there. Tap a pane and the terminal opens the shell
-in that pane. From then on `Control+Backquote` returns to the same one, and the bar says which machine and window it
-is. Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
+in that pane, and the bar says which machine and window it is. That choice lasts while the terminal is open, and a
+reload comes back to it. A terminal that a person opens again after closing the panel shows this conversation's own
+window, in the Pi Pocket session on the machine that they chose: a shell that they visited is not a place to come back
+to, but the machine is. Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
+
+The bar's own button opens the same list in place, over the terminal, as **Switch session or pane**: a tap there changes
+what the terminal shows without leaving it, and a cross there closes a row without leaving it either. Closing the row
+that the terminal showed opens this conversation's own terminal.
 
 A pane that a person made in Rex carries the name that the program in it gives itself, such as the file that an
 editor has open, or the folder that it runs in when the program gives no name. The folder is short: its last three
@@ -108,7 +119,7 @@ that there were more.
 - `extensions/rex/terminal.js` — thin Pi Pocket controller connecting SSE/API routes to `<rex-terminal>`.
 - `extensions/rex/index.js` — panel/page shell, in-place quick-switcher overlay, pane strip (switch/close), and iOS &
   Android touch accessory bar with Paste and combinable modifiers.
-- `extensions/rex/picker.js` — the machines and their sessions, in Rex's form.
+- `extensions/rex/picker.js` — the machines and their sessions, in Rex's form, with a rename and a close on each row.
 - `extensions/rex/terminal.css` & `extensions/rex/xterm.css` — styling synced to Pi Pocket's theme tokens.
 
 ## A terminal's stream
@@ -185,9 +196,11 @@ A shell that a conversation owns is not one of those, nor is a pane of its windo
 terminal of that conversation opens the shell that was there, with the program that was in it still running. A restart of
 Pi Pocket, or of this extension, loses nothing that a conversation owns.
 
-Nothing outside that file is ever destroyed: a session that Rex.app made, or that a person made with the Rex CLI, is not
-the module's to end, however empty it is. A session that an older Pi Pocket made for a conversation is such a session,
-because the file that it kept was a list of names; `rex session ls` shows it, and `rex session kill <id>` clears it.
+Nothing outside that file is destroyed on its own: a session that Rex.app made, or that a person made with the Rex CLI, is
+not the module's to end, however empty it is. The one exception is a person's own tap: the cross in the picker closes the
+session, window, or pane that they picked, whether this module made it or not. A session that an older Pi Pocket made
+for a conversation is such a session, because the file that it kept was a list of names; `rex session ls` shows it, and
+`rex session kill <id>` clears it.
 
 A file from a version that kept only the sessions and the blocks says nothing about the windows. The first shell of
 each conversation after that version starts a window of its own, and the look closes the shells that the older version
