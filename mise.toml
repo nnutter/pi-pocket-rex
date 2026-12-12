@@ -13,6 +13,7 @@ jactionlint = "latest"
 oxfmt = "latest"
 oxlint = "latest"
 pkl = "latest"
+shellcheck = "latest"
 tombi = "latest"
 yamlfmt = "latest"
 

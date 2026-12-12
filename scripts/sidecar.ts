@@ -16,7 +16,9 @@ const data = process.env.PI_POCKET_DATA ?? join(homedir(), ".pi-pocket");
 const name = "rex";
 const index = "nnutter/pi-pocket-rex";
 const target = join(data, "extensions", `${name}.gallery.json`);
-const entry = JSON.parse(readFileSync(join(root, "docs", "gallery-entry.json"), "utf8")) as { name: string };
+const entry = JSON.parse(readFileSync(join(root, "docs", "gallery-entry.json"), "utf8")) as {
+  name: string;
+};
 
 if (entry.name !== name) throw new Error(`the entry is ${entry.name}, not ${name}`);
 

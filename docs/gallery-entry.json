@@ -18,39 +18,39 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "4fb6add273e1029c7facd5b5ae92c7af29fd2a63",
+        "commit": "ea4057c6291e81c5913aa40491dc43d8108ad965",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "b0757a90124d5a2c23774faf68c03e108d5e5e2168bcfbe607eee8c75f95a7f0",
-            "size": 127125
+            "sha256": "6dbc3d62102011bb9e0f47254d25a0ebafe5dd7280e5c62b5eb03d442571d2d7",
+            "size": 119783
         },
         {
             "name": "_rex-client.ts",
-            "sha256": "af3ce884e20bb7311c26d8816915484379da14cfa05bb69a482f21dd6f635a17",
-            "size": 29581
+            "sha256": "29ceff10e56694c3257e1bcdc0600194a557bd09a5b90fa81eb9d76b72c95d8f",
+            "size": 27715
         },
         {
             "name": "rex/index.js",
-            "sha256": "2acd95b19e7865b56c4500a8620205e8c231274673b7798cc3d442d26bccb0a4",
-            "size": 52624
+            "sha256": "bf4db81f721e33e1f01c56a6418fc265bdea05c2388cc97b4cabb518156935d3",
+            "size": 48395
         },
         {
             "name": "rex/rex-terminal.js",
-            "sha256": "16147a7d90c28aaa10f69ab8dd301cfe3b9beae4fd2dbbc2e4205f28966e2acc",
-            "size": 21317
+            "sha256": "efeb2ee4043bba712fcb2f628ada968dc52b3797d3b334ec8cf52cb5bc7dc5c6",
+            "size": 19261
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "4998192e389e4c2d7c003d25a7d1ea33651feda36dddffaf808e92f3b6f04a38",
-            "size": 30129
+            "sha256": "71f062e186d105d0de2b55f4815860a5209529fe502e95026e4e15fb4766f7a3",
+            "size": 27195
         },
         {
             "name": "rex/picker.js",
-            "sha256": "866edd51c43f4b24e0903b53f0d5a3e58552a55464e0ee0bdf63ea94c5683040",
-            "size": 42035
+            "sha256": "1005d86cb501ce97087abb50e9c5501820b742083d51f924fbecdb315d6b26b9",
+            "size": 40110
         },
         {
             "name": "rex/terminal.css",
