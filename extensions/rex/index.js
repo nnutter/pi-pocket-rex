@@ -82,6 +82,9 @@ function useSoftKeyboard(pocket) {
     const [up, setUp] = useState(false);
     const resting = useRef(0);
     const wasUp = useRef(false);
+    // A keyboard that the window did not make room for, such as one that floats over it: the only word for that one is
+    // a key that no press came before, which the terminal says as a soft key.
+    const screen = useRef(false);
 
     useEffect(() => {
         if (navigator.maxTouchPoints === 0) return;
@@ -102,6 +105,7 @@ function useSoftKeyboard(pocket) {
                 coarse: globalThis.matchMedia("(pointer: coarse)").matches,
                 typing: typing(),
                 wasUp: wasUp.current,
+                screen: screen.current,
             });
 
             wasUp.current = up;
@@ -122,7 +126,28 @@ function useSoftKeyboard(pocket) {
             remember();
             check();
         };
-        const onFocusOut = () => setTimeout(check, 0);
+        const onFocusOut = () =>
+            setTimeout(() => {
+                // A keyboard goes with the focus of the field that it was typing in, and a page that says nothing about
+                // it after that says that it has gone.
+                screen.current = false;
+
+                check();
+            }, 0);
+
+        /*
+         * Chrome on Android tells the page where the keyboard is, and that it has gone: a floating one is a rect of its
+         * own, and an empty one is no keyboard at all. It does not say whether a keyboard is a soft one, so it is only
+         * the way that the row learns that the keyboard has gone.
+         */
+        const board = globalThis.navigator?.virtualKeyboard;
+        const onGeometry = () => {
+            if ((board?.boundingRect?.height ?? 0) > 0) return;
+
+            screen.current = false;
+
+            check();
+        };
 
         resting.current = window.innerHeight;
 
@@ -130,22 +155,37 @@ function useSoftKeyboard(pocket) {
         window.visualViewport?.addEventListener("resize", check);
         document.addEventListener("focusin", check);
         document.addEventListener("focusout", onFocusOut);
+        board?.addEventListener?.("geometrychange", onGeometry);
 
         return () => {
             window.removeEventListener("resize", onResize);
             window.visualViewport?.removeEventListener("resize", check);
             document.removeEventListener("focusin", check);
             document.removeEventListener("focusout", onFocusOut);
+            board?.removeEventListener?.("geometrychange", onGeometry);
         };
     }, []);
 
     /** Puts the row away because a person did, whatever the window is still measuring. */
     const away = () => {
+        screen.current = false;
         wasUp.current = false;
         setUp(false);
     };
 
-    return [up, away];
+    /**
+     * Brings the row up for a key that only a keyboard on the screen could have sent.
+     *
+     * A keyboard that floats over the window changes nothing that a page can measure, so a person who types on one has
+     * said the only thing there is to say.
+     */
+    const raise = () => {
+        screen.current = true;
+        wasUp.current = true;
+        setUp(true);
+    };
+
+    return [up, away, raise];
 }
 
 /**
@@ -198,7 +238,7 @@ function useVisibleRoom(pocket, root) {
 }
 
 /** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
-function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange }) {
+function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey }) {
     const { html, useEffect, useRef, useState } = pocket;
     const box = useRef(null);
     const viewRef = useRef(null);
@@ -215,6 +255,7 @@ function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActiva
             },
             onClose: () => onClosePane?.(block),
             onActivate: () => onActivate?.(block, view),
+            onSoftKey: () => onSoftKey?.(),
             target: () => ({ host: hostKey, session: sessionId, block }),
             forgetTarget: () => {},
         });
@@ -269,7 +310,7 @@ function SplitLeaf({ pocket, hostKey, sessionId, block, label, focused, onActiva
 }
 
 /** Recursively renders Rex's split tree (`horizontal` / `vertical`) with exact ratios. */
-function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange }) {
+function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onActivate, onZoom, onClosePane, onLayoutChange, onSoftKey }) {
     const { html } = pocket;
 
     if (node === null || node === undefined) return null;
@@ -287,6 +328,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
             onZoom=${onZoom}
             onClosePane=${onClosePane}
             onLayoutChange=${onLayoutChange}
+            onSoftKey=${onSoftKey}
         />`;
     }
 
@@ -306,6 +348,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
                 onZoom=${onZoom}
                 onClosePane=${onClosePane}
                 onLayoutChange=${onLayoutChange}
+                onSoftKey=${onSoftKey}
             />
         </div>
         <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
@@ -320,6 +363,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
                 onZoom=${onZoom}
                 onClosePane=${onClosePane}
                 onLayoutChange=${onLayoutChange}
+                onSoftKey=${onSoftKey}
             />
         </div>
     </div>`;
@@ -330,7 +374,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
 
     const [state, setState] = useState({});
     const [dismissed, setDismissed] = useState(null);
-    const [keyboard, putRowAway] = useSoftKeyboard(pocket);
+    const [keyboard, putRowAway, raiseRow] = useSoftKeyboard(pocket);
     const root = useRef(null);
     const box = useRef(null);
 
@@ -445,6 +489,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                 if (typeof next.zoomed === "string" && next.zoomed !== "") setZoomed(true);
             },
             onClose: () => closeNow.current(),
+            onSoftKey: () => raiseRow(),
             keyboardUp: () => keyboardRef.current,
             target: () => (ownFirst.current ? ownTarget() : target()),
             forgetTarget: () => forgetTarget(),
@@ -724,6 +769,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                       onZoom=${handleZoomBlock}
                       onClosePane=${(block) => void view()?.closePane(block)}
                       onLayoutChange=${handleLeafLayoutChange}
+                      onSoftKey=${raiseRow}
                   />`
                 : null}
             ${switcherOpen

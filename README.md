@@ -155,8 +155,12 @@ are what the program asked for. Command belongs to Pi Pocket on an Apple keyboar
 
 A soft keyboard has no Escape and no Control, so the panel puts a row above it: a round Control, a band of keys that
 scrolls sideways, and a round button that puts the keyboard away. Tapping a modifier arms it for the next key, whether
-that is one of the row's or a letter of the keyboard below. The row waits for a soft keyboard, so with a Bluetooth
-keyboard there is none.
+that is one of the row's or a letter of the keyboard below. The row waits for a keyboard that is on the screen, which
+the page knows three ways: a window that a keyboard made shorter, the geometry that Chrome on Android reports for one (a
+floating keyboard has a rect of its own), and a key that only a keyboard on the screen could have sent. A keyboard under
+a person's hands names the key that it presses; one on the screen names nothing (Android's announces each key as
+`keyCode` 229) or sends only the text. So a row that a keyboard on the screen raised goes when a named press comes, when
+the focus does, when Chrome says that the keyboard has gone, or when a person presses its button.
 
 iOS covers the window with its keyboard instead of giving it room, so a screen as tall as the window would keep the line
 being typed behind the keyboard. While the row is up, the page is as tall as the part of the window that the keyboard

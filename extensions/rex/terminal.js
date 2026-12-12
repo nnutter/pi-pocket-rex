@@ -65,13 +65,27 @@ export function restingHeight(previous, { height, width, lastWidth, typing }) {
 
 /**
  * Whether a soft keyboard has the window, and so whether the row of keys that it has not got belongs above it.
+ *
+ * The window says so in two ways: it is shorter than it was with no keyboard over it, or the visual viewport is
+ * shorter than the window. A keyboard that floats over the window says neither, and covers a part of it all the same,
+ * so `screen` is the page's own word for having seen a key that only a keyboard on the screen could have sent.
  */
-export function keyboardShown({ height, rest, viewportHeight, innerHeight, availHeight, coarse, typing, wasUp }) {
+export function keyboardShown({
+    height,
+    rest,
+    viewportHeight,
+    innerHeight,
+    availHeight,
+    coarse,
+    typing,
+    wasUp,
+    screen = false,
+}) {
     const dropped = rest > 0 && height < rest - 100;
     const covered = viewportHeight !== undefined && viewportHeight < innerHeight - 100;
     const cramped = coarse === true && availHeight !== undefined && innerHeight < availHeight * 0.72;
 
-    return (dropped || covered || cramped) && (typing === true || wasUp === true);
+    return (dropped || covered || cramped || screen === true) && (typing === true || wasUp === true);
 }
 
 export class TerminalView {
@@ -108,13 +122,15 @@ export class TerminalView {
     #reading = false;
 
     #onActivate;
+    #onSoftKey;
 
-    constructor(pocket, { container, onState, onClose, onActivate, target, forgetTarget }) {
+    constructor(pocket, { container, onState, onClose, onActivate, onSoftKey, target, forgetTarget }) {
         this.#pocket = pocket;
         this.#container = container;
         this.#onState = onState;
         this.#onClose = onClose;
         this.#onActivate = onActivate ?? null;
+        this.#onSoftKey = onSoftKey ?? null;
         this.#target = target ?? (() => ({}));
         this.#forgetTarget = forgetTarget ?? (() => {});
         this.#font = Number(globalThis.localStorage?.getItem("x.rex.font")) || 13;
@@ -185,6 +201,12 @@ export class TerminalView {
 
         on("rex-armed", (event) => {
             this.#publish({ armed: event.detail?.armed ?? {} });
+        });
+
+        // A key that only a keyboard on the screen could have sent, which may be one that floats over the window and
+        // leaves the window as tall as it was.
+        on("rex-soft-key", () => {
+            this.#onSoftKey?.();
         });
 
         on("rex-clipboard-write", (event) => {

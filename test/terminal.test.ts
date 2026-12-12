@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
+import { keyboardShown, roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -109,6 +109,37 @@ function compositionRule(): string {
 
     return /\.rex-term-inner\s+\.xterm\s+\.composition-view\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
 }
+
+describe("the row of keys that a soft keyboard has not got", () => {
+    // A window that no keyboard has changed: 900 tall, and the screen above it says the same.
+    const window = {
+        height: 900,
+        rest: 900,
+        viewportHeight: 900,
+        innerHeight: 900,
+        availHeight: 1000,
+        coarse: true,
+        typing: true,
+        wasUp: false,
+    };
+
+    test("belongs above a keyboard that floats over a window it did not change", () => {
+        expect(keyboardShown({ ...window, screen: true })).toBe(true);
+    });
+
+    test("belongs above a keyboard that made the window shorter", () => {
+        expect(keyboardShown({ ...window, height: 700, rest: 900 })).toBe(true);
+        expect(keyboardShown({ ...window, viewportHeight: 500 })).toBe(true);
+    });
+
+    test("stays away for a hardware keyboard, which changes nothing and sends presses", () => {
+        expect(keyboardShown({ ...window, screen: false })).toBe(false);
+    });
+
+    test("stays away from a field that is not the terminal's", () => {
+        expect(keyboardShown({ ...window, screen: true, typing: false })).toBe(false);
+    });
+});
 
 describe("the words a keyboard is still composing", () => {
     test("are drawn in the terminal's own colors, not xterm's black on white", () => {

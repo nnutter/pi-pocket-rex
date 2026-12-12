@@ -131,6 +131,7 @@ export class RexTerminalElement extends BaseElement {
     #cols = 80;
     #rows = 24;
     #armed = { ctrl: false, alt: false, shift: false };
+    #pressed = false;
     #pinchStartDist = 0;
     #pinchStartFont = DEFAULT_FONT;
     #mounted = false;
@@ -257,6 +258,9 @@ export class RexTerminalElement extends BaseElement {
         // Intercept OS shortcuts on Apple keyboards (Cmd+B, Cmd+K, Cmd+C, Cmd+V) so Pi Pocket and the
         // browser keep them, while Control always goes to the shell.
         term.attachCustomKeyEventHandler((event) => {
+            // A hardware keyboard says that it pressed a key; one on the screen only says which text it typed.
+            if (event.type === "keydown") this.#pressed = true;
+
             if (APPLE && event.metaKey) return false;
 
             // Ctrl+Backquote toggles the terminal panel in Pi Pocket.
@@ -378,14 +382,28 @@ export class RexTerminalElement extends BaseElement {
                 }
             };
 
+            /*
+             * Text that no press came before is text of the keyboard on the screen: a hardware keyboard sends the press
+             * first, and a keyboard on the screen sends only what it typed. That is the one thing a floating keyboard
+             * says about itself -- it covers the window without changing it, so nothing about the window tells the page
+             * that it is there -- and it is what keeps the row of keys that a soft keyboard has not got under it.
+             */
+            const onInput = () => {
+                if (!this.#pressed) this.#emit("rex-soft-key", {});
+
+                this.#pressed = false;
+            };
+
             textarea.addEventListener("focus", onFocus);
             textarea.addEventListener("blur", onBlur);
             textarea.addEventListener("paste", onPaste, true);
+            textarea.addEventListener("input", onInput);
 
             this.#stops.push(() => {
                 textarea.removeEventListener("focus", onFocus);
                 textarea.removeEventListener("blur", onBlur);
                 textarea.removeEventListener("paste", onPaste, true);
+                textarea.removeEventListener("input", onInput);
             });
         }
 
