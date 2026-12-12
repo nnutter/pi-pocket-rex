@@ -602,6 +602,28 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
         void view()?.switchTarget();
     };
 
+    /**
+     * The rows of the sheet that the terminal shows now: the same machine and session, and the pane that closed or one of
+     * the panes of a window that closed.
+     */
+    const showsRow = (closed) =>
+        closed.host === state.hostKey &&
+        closed.session === state.sessionId &&
+        (closed.kind === "session" || (closed.blocks ?? []).includes(state.pane));
+
+    /**
+     * A row that a person is about to close in the sheet: when it is the row that the terminal shows, the end of its
+     * shell must not close the panel under the picker.
+     */
+    const closingInPlace = (closed) => {
+        if (showsRow(closed)) view()?.hold();
+    };
+
+    /** A row that a person closed in the sheet: the terminal opens the target that is left in its place. */
+    const closedInPlace = (closed) => {
+        if (showsRow(closed)) void view()?.switchTarget();
+    };
+
     return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
         <div class="gt-bar">
             <div class="gt-actions">
@@ -690,7 +712,13 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
                               <button class="button gt-small" aria-label="Close" onClick=${() => setSwitcherOpen(false)}>×</button>
                           </div>
                           <div class="gt-sheet-body">
-                              <${PickerPage} pocket=${pocket} onOpen=${pickInPlace} onOpenOwn=${pickOwnInPlace} />
+                              <${PickerPage}
+                                  pocket=${pocket}
+                                  onOpen=${pickInPlace}
+                                  onOpenOwn=${pickOwnInPlace}
+                                  onClosing=${closingInPlace}
+                                  onClosed=${closedInPlace}
+                              />
                           </div>
                       </div>
                   </div>`

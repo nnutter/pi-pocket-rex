@@ -531,6 +531,29 @@ export default function createRex(host: Host | null, web: Web) {
         }
     }
 
+    /**
+     * Says that a conversation has no window, because a person closed the window that held it.
+     *
+     * The shell of the window is not the check here: a window can hold more than one block, and the one that the
+     * conversation's shell ran in is not the one that a person happened to close.
+     */
+    function forgetWindowOf(hostKey: string, sessionId: string, windowId: string): void {
+        const found = ledger.get(hostKey);
+
+        if (found === undefined) return;
+
+        let gone = false;
+
+        for (const [conversation, said] of found.conversations) {
+            if (said.session !== sessionId || said.window !== windowId) continue;
+
+            found.conversations.delete(conversation);
+            gone = true;
+        }
+
+        if (gone) saveLedger();
+    }
+
     /** The socket that a Rex server on this machine listens on, which is what `rex server status` prints. */
     function defaultSocket(): string {
         const runtime =
@@ -2301,6 +2324,61 @@ export default function createRex(host: Host | null, web: Web) {
         return { host: host.key, session: sessionId, window: shell.windowId, block: shell.blockId, label: shell.windowLabel };
     }, OWNER_ONLY);
 
+    /**
+     * Says that Rex no longer holds what a person closed from the picker: the terminals that this module watched there
+     * stop, and the ledger and the names that the list keeps for those blocks go with them.
+     *
+     * A window and a session take their blocks with them, so every terminal in one ends rather than only the terminal of
+     * the row that was tapped. A conversation whose window a person closed gets a new one the next time that its
+     * terminal opens.
+     */
+    function forgetClosed(
+        hostKey: string,
+        sessionId: string,
+        kind: "session" | "window" | "pane",
+        windowId: string,
+        blockId: string,
+    ): void {
+        const closed = new Set<string>();
+
+        for (const terminal of [...terminals.values()]) {
+            if (terminal.hostKey !== hostKey) continue;
+            if (kind === "pane" ? terminal.blockId !== blockId : terminal.sessionId !== sessionId) continue;
+            if (kind === "window" && terminal.windowId !== windowId) continue;
+
+            closed.add(terminal.blockId);
+            unwatch(terminal);
+        }
+
+        const made = ledger.get(hostKey);
+
+        if (kind === "session") {
+            for (const block of made?.blocks.get(sessionId) ?? []) closed.add(block);
+
+            forget(hostKey, sessionId);
+        } else if (kind === "window") {
+            for (const conversation of made?.conversations.values() ?? []) {
+                if (conversation.session !== sessionId || conversation.window !== windowId) continue;
+
+                closed.add(conversation.block);
+
+                for (const pane of conversation.panes) closed.add(pane);
+            }
+
+            forgetWindowOf(hostKey, sessionId, windowId);
+        } else {
+            closed.add(blockId);
+            forgetClosedPane(hostKey, blockId);
+        }
+
+        for (const block of closed) {
+            forgetBlock(hostKey, block);
+            forgetPane(hostKey, block);
+            renamedBlocks.delete(block);
+            shellTitles.delete(block);
+        }
+    }
+
     // Renames a Rex session, window, or pane (block).
     web.route("POST", "rename", async (request) => {
         const kind = String(request.body.kind ?? "").trim();
@@ -2339,6 +2417,29 @@ export default function createRex(host: Host | null, web: Web) {
         });
 
         return { ok: true, kind, label };
+    }, OWNER_ONLY);
+
+    // Closes a Rex session, window, or pane (block) that a person tapped in the picker, which ends the programs in it.
+    web.route("POST", "close", async (request) => {
+        const kind = String(request.body.kind ?? "").trim();
+        const windowId = String(request.body.window ?? "").trim();
+        const blockId = String(request.body.block ?? "").trim();
+
+        if (kind !== "session" && kind !== "window" && kind !== "pane") throw web.error(400, `Unknown close kind: ${kind}`);
+        if (kind === "window" && windowId === "") throw web.error(400, "Missing window id.");
+        if (kind === "pane" && blockId === "") throw web.error(400, "Missing pane block id.");
+
+        await onSession(request, async (client, host, sessionId) => {
+            if (kind === "session") await client.call("session.destroy", { session_id: sessionId });
+            else if (kind === "window") await client.call("session.close_window", { session_id: sessionId, window_id: windowId });
+            else await client.call("block.close", { session_id: sessionId, block_id: blockId });
+
+            // The terminals that this module watched there went with what it closed. The connection steps out of the
+            // session afterwards, unless one of them is still in it.
+            forgetClosed(host.key, sessionId, kind, windowId, blockId);
+        });
+
+        return { ok: true, kind };
     }, OWNER_ONLY);
 
     web.route("POST", "terminals", async (request) => {

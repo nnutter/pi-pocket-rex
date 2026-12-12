@@ -71,6 +71,9 @@ export class TerminalView {
     #opening = false;
     #destroyed = false;
     #flashTimer = null;
+    #closeTimer = null;
+    #switching = false;
+    #held = null;
     #waiting = [];
     #sending = false;
     #reading = false;
@@ -362,7 +365,7 @@ export class TerminalView {
 
                     this.#publish({ alive: false, exitCode: code, signal });
 
-                    if (endedQuietly({ exitCode: code, signal })) setTimeout(() => this.#onClose?.(), 250);
+                    if (endedQuietly({ exitCode: code, signal })) this.#closeSoon(id);
                 }),
                 this.#pocket.on("notice", ({ id, kind, message }) => {
                     if (id !== "" && id !== this.#id) return;
@@ -422,6 +425,7 @@ export class TerminalView {
         this.#hostKey = answer.terminal.host ?? null;
         this.#sessionId = answer.terminal.session ?? null;
         this.#seq = answer.snapshot?.seq ?? 0;
+        this.#held = null;
 
         this.#publish({
             id: this.#id,
@@ -459,6 +463,23 @@ export class TerminalView {
         }
 
         requestAnimationFrame(() => this.#el?.fit(true));
+    }
+
+    /**
+     * Closes the panel when the shell that it showed ended by itself, unless the page has moved to another shell in the
+     * meantime, or a person asked for that end: a shell that a person closed in the picker ends too, and the page opens
+     * what is left instead.
+     */
+    #closeSoon(id) {
+        clearTimeout(this.#closeTimer);
+
+        this.#closeTimer = setTimeout(() => {
+            this.#closeTimer = null;
+
+            if (this.#destroyed || this.#switching || this.#held === id || this.#id !== id) return;
+
+            this.#onClose?.();
+        }, 250);
     }
 
     async #refresh(fresh = false) {
@@ -567,10 +588,31 @@ export class TerminalView {
         }
     }
 
+    /**
+     * Says that the shell that is shown is about to end because a person asked for it, so that its end does not close
+     * the panel under the picker. The page that asked opens another shell in its place.
+     */
+    hold() {
+        this.#held = this.#id;
+        clearTimeout(this.#closeTimer);
+        this.#closeTimer = null;
+    }
+
     /** Re-opens on whatever target is now stored in localStorage (used by the in-place quick switcher). */
     async switchTarget() {
         if (this.#destroyed) return;
-        await this.open(false);
+
+        // A shell that the picker closed has already ended, and that end must not close the panel under the picker: the
+        // page moves to the target that is left.
+        clearTimeout(this.#closeTimer);
+        this.#closeTimer = null;
+        this.#switching = true;
+
+        try {
+            await this.open(false);
+        } finally {
+            this.#switching = false;
+        }
     }
 
     destroy() {
@@ -578,6 +620,7 @@ export class TerminalView {
         clearTimeout(this.#grabTimer);
         clearTimeout(this.#focusTimer);
         clearTimeout(this.#flashTimer);
+        clearTimeout(this.#closeTimer);
 
         for (const stop of this.#eventStops.splice(0)) stop();
         for (const stop of this.#stops.splice(0)) stop();

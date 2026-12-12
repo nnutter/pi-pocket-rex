@@ -41,7 +41,7 @@ const entry = {
     name: "rex",
     title: "Rex",
     description:
-        "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split or close panes, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
+        "Rex: your Rex sessions in Pi Pocket. Pick a session on any of your machines, split panes, close a session, window, or pane, and work in a responsive xterm.js terminal from iOS, Android, or desktop with local scrollback, pinch-to-zoom, touch accessory keys, clickable links, OSC 52 clipboard, OSC 7501 notices, and /rex-* commands. Zero extra runtime dependencies.",
     tags: ["terminal", "shell", "pty", "rex", "xterm", "neovim", "editor"],
     author: { name: "Nathan Nutter", github: "nnutter" },
     version: "0.1.0",

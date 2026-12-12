@@ -113,6 +113,54 @@ function stateOf(host) {
     return count === 1 ? "1 session" : `${count} sessions`;
 }
 
+/**
+ * Whether a surface's terminal shows what a close ended: the same machine and session, and the pane that closed or one
+ * of the panes of a window that closed.
+ */
+export function showsClosed(now, closed) {
+    if (now === null || now.host !== closed.host) return false;
+    if (closed.kind === "session") return now.session === closed.session;
+
+    return now.session === closed.session && (closed.blocks ?? []).includes(now.block);
+}
+
+/**
+ * The hosts without the row that a close ended, as the list draws itself before the reading that follows lands.
+ *
+ * A session stays when its last window closes, because Rex keeps the session and the reading is what settles it. A
+ * window that loses its last pane has nothing left to open, so its row stops being a tap until the reading says what
+ * Rex holds there now.
+ */
+export function withoutClosed(hosts, closed) {
+    return hosts.map((host) => {
+        if (host.key !== closed.host) return host;
+
+        if (closed.kind === "session") {
+            return { ...host, sessions: host.sessions.filter((session) => session.id !== closed.session) };
+        }
+
+        return {
+            ...host,
+            sessions: host.sessions.map((session) => {
+                if (session.id !== closed.session) return session;
+
+                if (closed.kind === "window") {
+                    return { ...session, windows: (session.windows ?? []).filter((window) => window.id !== closed.window) };
+                }
+
+                return {
+                    ...session,
+                    windows: (session.windows ?? []).map((window) => {
+                        const left = (window.panes ?? []).filter((pane) => pane.block !== closed.block);
+
+                        return { ...window, block: left[0]?.block ?? "", panes: left };
+                    }),
+                };
+            }),
+        };
+    });
+}
+
 /** Pencil icon for inline rename of a session, window, or pane. */
 const PENCIL =
     "M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm.176 4.823L9.75 4.81l-6.286 6.287a.253.253 0 0 0-.064.108l-.558 1.953 1.953-.558a.253.253 0 0 0 .108-.064Zm1.238-3.763a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354Z";
@@ -138,11 +186,28 @@ const RenameRow = ({ pocket, value, onChange, onSave, onCancel, saving }) => {
     </div>`;
 };
 
-const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming, onStartRename, onRenameChange, onSaveRename, onCancelRename, savingRename }) => {
+/**
+ * The question that a close asks first: a tap on a row is a small thing, and closing a window or a session ends every
+ * program in it. The cross arms the row, and this row says what the second tap would end.
+ */
+const CloseRow = ({ pocket, what, onClose, onCancel, closing }) => {
+    const { html } = pocket;
+
+    return html`<div class="gt-close-row" onClick=${(event) => event.stopPropagation()}>
+        <span class="gt-close-ask">Close ${what}?</span>
+        <button class="button small gt-close-go" disabled=${closing} onClick=${onClose}>${closing ? "…" : "Close"}</button>
+        <button class="button small muted" disabled=${closing} onClick=${onCancel}>Cancel</button>
+    </div>`;
+};
+
+const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming, onStartRename, onRenameChange, onSaveRename, onCancelRename, savingRename, closing, onStartClose, onCancelClose, onCloseNow, closingNow }) => {
     const { html } = pocket;
 
     const isEditing = (kind, id) =>
         renaming !== null && renaming.host === host.key && renaming.kind === kind && renaming.targetId === id;
+
+    const isClosing = (kind, id) =>
+        closing !== null && closing.host === host.key && closing.kind === kind && closing.targetId === id;
 
     const editBtn = (kind, targetId, payload, currentLabel) =>
         html`<button
@@ -156,6 +221,28 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
         >
             <${Mark} pocket=${pocket} path=${PENCIL} size=${12} />
         </button>`;
+
+    const closeBtn = (kind, targetId, payload, currentLabel) =>
+        html`<button
+            class="gt-edit-btn gt-close-btn"
+            title=${`Close ${kind}`}
+            aria-label=${`Close ${kind}${currentLabel === "" ? "" : ` ${currentLabel}`}`}
+            onClick=${(event) => {
+                event.stopPropagation();
+                onStartClose({ host: host.key, kind, targetId, ...payload, label: currentLabel ?? "" });
+            }}
+        >
+            ×
+        </button>`;
+
+    const closeRow = (what) =>
+        html`<${CloseRow}
+            pocket=${pocket}
+            what=${what}
+            onClose=${onCloseNow}
+            onCancel=${onCancelClose}
+            closing=${closingNow}
+        />`;
 
     return html`<li class="gt-machine">
         <div class="gt-machine-head">
@@ -187,15 +274,23 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
                                     onCancel=${onCancelRename}
                                     saving=${savingRename}
                                 />`
-                              : html`<div class="gt-row-wrap">
-                                    <button class="gt-session ${openSession(host, session) ? "is-picked" : ""}" onClick=${() => onOpen(host)}>
-                                        <span class="gt-session-tick" aria-hidden="true">
-                                            ${openSession(host, session) ? html`<${Mark} pocket=${pocket} path=${TICK} size=${14} />` : null}
-                                        </span>
-                                        <span class="gt-session-name">${session.label}</span>
-                                    </button>
-                                    ${editBtn("session", session.id, { session: session.id }, session.label)}
-                                </div>`}
+                              : isClosing("session", session.id)
+                                ? closeRow(`session "${session.label}"`)
+                                : html`<div class="gt-row-wrap">
+                                      <button
+                                          class="gt-session ${openSession(host, session) ? "is-picked" : ""}"
+                                          onClick=${() => onOpen(host)}
+                                      >
+                                          <span class="gt-session-tick" aria-hidden="true">
+                                              ${openSession(host, session)
+                                                  ? html`<${Mark} pocket=${pocket} path=${TICK} size=${14} />`
+                                                  : null}
+                                          </span>
+                                          <span class="gt-session-name">${session.label}</span>
+                                      </button>
+                                      ${editBtn("session", session.id, { session: session.id }, session.label)}
+                                      ${closeBtn("session", session.id, { session: session.id }, session.label)}
+                                  </div>`}
                           ${(session.windows ?? []).length === 0
                               ? null
                               : html`<ul class="gt-windows">
@@ -213,7 +308,9 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
                                                       onCancel=${onCancelRename}
                                                       saving=${savingRename}
                                                   />`
-                                                : html`<div class="gt-row-wrap">
+                                                : isClosing("window", window.id)
+                                                  ? closeRow(`window "${window.label === "" ? "Window" : window.label}"`)
+                                                  : html`<div class="gt-row-wrap">
                                                       <button
                                                           class="gt-window ${!hasMultiPanes && openWindow(host, window) ? "is-picked" : ""}"
                                                           disabled=${window.block === ""}
@@ -233,6 +330,18 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
                                                       ${window.id
                                                           ? editBtn("window", window.id, { session: session.id, window: window.id }, window.label)
                                                           : null}
+                                                      ${window.id
+                                                          ? closeBtn(
+                                                                "window",
+                                                                window.id,
+                                                                {
+                                                                    session: session.id,
+                                                                    window: window.id,
+                                                                    blocks: panes.map((pane) => pane.block),
+                                                                },
+                                                                window.label,
+                                                            )
+                                                          : null}
                                                   </div>`}
                                             ${hasMultiPanes
                                                 ? html`<ul class="gt-pane-rows">
@@ -247,24 +356,44 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
                                                                         onCancel=${onCancelRename}
                                                                         saving=${savingRename}
                                                                     />`
-                                                                  : html`<div class="gt-row-wrap">
-                                                                        <button
-                                                                            class="gt-pane-row ${openWindow(host, pane) ? "is-picked" : ""}"
-                                                                            disabled=${pane.block === ""}
-                                                                            title=${pane.block}
-                                                                            onClick=${() => onOpen(host, { session: session.id, block: pane.block })}
-                                                                        >
-                                                                            <span class="gt-window-tick" aria-hidden="true">
-                                                                                ${openWindow(host, pane)
-                                                                                    ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
-                                                                                    : null}
-                                                                            </span>
-                                                                            <span class="gt-window-name">${pane.label === "" ? "Pane" : pane.label}</span>
-                                                                        </button>
-                                                                        ${pane.block
-                                                                            ? editBtn("pane", pane.block, { session: session.id, block: pane.block }, pane.label)
-                                                                            : null}
-                                                                    </div>`}
+                                                                  : isClosing("pane", pane.block)
+                                                                    ? closeRow(`pane "${pane.label === "" ? "Pane" : pane.label}"`)
+                                                                    : html`<div class="gt-row-wrap">
+                                                                          <button
+                                                                              class="gt-pane-row ${openWindow(host, pane) ? "is-picked" : ""}"
+                                                                              disabled=${pane.block === ""}
+                                                                              title=${pane.block}
+                                                                              onClick=${() =>
+                                                                                  onOpen(host, { session: session.id, block: pane.block })}
+                                                                          >
+                                                                              <span class="gt-window-tick" aria-hidden="true">
+                                                                                  ${openWindow(host, pane)
+                                                                                      ? html`<${Mark} pocket=${pocket} path=${TICK} size=${12} />`
+                                                                                      : null}
+                                                                              </span>
+                                                                              <span class="gt-window-name">${pane.label === "" ? "Pane" : pane.label}</span>
+                                                                          </button>
+                                                                          ${pane.block
+                                                                              ? editBtn(
+                                                                                    "pane",
+                                                                                    pane.block,
+                                                                                    { session: session.id, block: pane.block },
+                                                                                    pane.label,
+                                                                                )
+                                                                              : null}
+                                                                          ${pane.block
+                                                                              ? closeBtn(
+                                                                                    "pane",
+                                                                                    pane.block,
+                                                                                    {
+                                                                                        session: session.id,
+                                                                                        block: pane.block,
+                                                                                        blocks: [pane.block],
+                                                                                    },
+                                                                                    pane.label,
+                                                                                )
+                                                                              : null}
+                                                                      </div>`}
                                                           </li>`,
                                                       )}
                                                   </ul>`
@@ -285,7 +414,7 @@ const Machine = ({ pocket, host, onOpen, here, openSession, openWindow, renaming
  * A row under a machine says what Rex holds there. A tap on any of them opens this conversation's own terminal on that
  * machine, since the terminal that Pi Pocket shows is always the one in the Pi Pocket session.
  */
-export function PickerPage({ pocket, onOpen, onOpenOwn }) {
+export function PickerPage({ pocket, onOpen, onOpenOwn, onClosing, onClosed }) {
     const { html, useEffect, useRef, useState } = pocket;
 
     const [listing, setListing] = useState(null);
@@ -300,6 +429,8 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
     const [saving, setSaving] = useState(false);
     const [renaming, setRenaming] = useState(null);
     const [savingRename, setSavingRename] = useState(false);
+    const [closing, setClosing] = useState(null);
+    const [closingNow, setClosingNow] = useState(false);
     // The page draws itself again after each reading, and a reading that lands after the page went must not do that.
     const showing = useRef(true);
 
@@ -364,6 +495,49 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
             setError(failure.message);
         } finally {
             setCreating(false);
+        }
+    };
+
+    /**
+     * Ends the row that a person armed. A surface that shows it hears first, so that the end of the shell that it shows
+     * does not close the surface under the picker, and hears again when the row is gone.
+     */
+    const closeNow = async () => {
+        if (closing === null) return;
+        setClosingNow(true);
+
+        try {
+            const target = closing;
+
+            onClosing?.(target);
+
+            await pocket.api(
+                "close",
+                {
+                    host: target.host,
+                    kind: target.kind,
+                    session: target.session,
+                    window: target.window,
+                    block: target.block,
+                },
+                { method: "POST" },
+            );
+
+            setClosing(null);
+            setError(null);
+            setListing((prev) => (prev === null ? null : withoutClosed(prev, target)));
+
+            // The pick of a terminal that showed what was closed is the closed row: it goes, so that the terminal
+            // opens this conversation's own window instead of a shell that Rex no longer has.
+            if (showsClosed(chosen(pocket), target)) globalThis.localStorage?.removeItem(targetKeyOf(pocket));
+
+            onClosed?.(target);
+
+            await read();
+        } catch (failure) {
+            setError(failure.message);
+        } finally {
+            setClosingNow(false);
         }
     };
 
@@ -520,11 +694,22 @@ export function PickerPage({ pocket, onOpen, onOpenOwn }) {
                     openSession=${openSession}
                     openWindow=${openWindow}
                     renaming=${renaming}
-                    onStartRename=${(next) => setRenaming(next)}
+                    onStartRename=${(next) => {
+                        setClosing(null);
+                        setRenaming(next);
+                    }}
                     onRenameChange=${(value) => setRenaming((prev) => (prev ? { ...prev, label: value } : null))}
                     onSaveRename=${() => void saveRename()}
                     onCancelRename=${() => setRenaming(null)}
                     savingRename=${savingRename}
+                    closing=${closing}
+                    onStartClose=${(next) => {
+                        setRenaming(null);
+                        setClosing(next);
+                    }}
+                    onCancelClose=${() => setClosing(null)}
+                    onCloseNow=${() => void closeNow()}
+                    closingNow=${closingNow}
                 />`,
             )}
         </ul>
