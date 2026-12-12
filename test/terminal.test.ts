@@ -199,10 +199,11 @@ describe("the arrow-movement key", () => {
         return { pad, keys, states, fire: () => tick?.(), cleared: () => cleared };
     }
 
-    test("picks the arrow on the axis that moved further", () => {
+    test("picks the arrow on the favored axis, requiring a stronger vertical pull", () => {
         expect(arrowDirection(0, 0)).toBeNull();
         expect(arrowDirection(10, 4)).toBe("ArrowRight");
         expect(arrowDirection(-10, -4)).toBe("ArrowLeft");
+        expect(arrowDirection(10, 12)).toBe("ArrowRight");
         expect(arrowDirection(3, -12)).toBe("ArrowUp");
         expect(arrowDirection(-3, 12)).toBe("ArrowDown");
     });
@@ -225,11 +226,35 @@ describe("the arrow-movement key", () => {
         pad.move(115, 100);
         pad.move(130, 100);
         pad.move(115, 100);
-        pad.move(115, 85);
+        pad.move(115, 79);
         pad.move(115, 100);
         pad.stop();
 
         expect(keys).toEqual(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]);
+    });
+
+    test("requires more drag to step or repeat vertically than horizontally", () => {
+        const { pad, keys, fire } = makePad();
+
+        pad.start(100, 100);
+        // 15px steps horizontally, but does not step vertically yet.
+        pad.move(100, 85);
+        expect(keys).toEqual([]);
+
+        // 20px crosses the vertical step threshold.
+        pad.move(100, 80);
+        expect(keys).toEqual(["ArrowUp"]);
+
+        // 50px repeats horizontally, but stays in single-step mode vertically.
+        pad.move(100, 50);
+        fire();
+        expect(keys).toEqual(["ArrowUp", "ArrowUp"]);
+
+        // 65px crosses the vertical repeat ring.
+        pad.move(100, 35);
+        fire();
+        pad.stop();
+        expect(keys).toEqual(["ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"]);
     });
 
     test("repeats while held past the outer ring and switches direction on the fly", () => {
@@ -239,7 +264,7 @@ describe("the arrow-movement key", () => {
         pad.move(150, 100);
         fire();
         fire();
-        pad.move(100, 50);
+        pad.move(100, 35);
         fire();
         pad.stop();
         fire();

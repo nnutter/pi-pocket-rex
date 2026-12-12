@@ -101,11 +101,12 @@ export function keyboardShown({
 }
 
 /**
- * Which arrow key a drag points to: the axis that moved further wins, and no movement names no key.
+ * Which arrow key a drag points to: horizontal movement is favored over vertical by `verticalRatio`, so dragging
+ * slightly off-axis along a line stays horizontal and moving up or down takes a deliberate pull.
  */
-export function arrowDirection(dx, dy) {
+export function arrowDirection(dx, dy, verticalRatio = 1.4) {
     if (dx === 0 && dy === 0) return null;
-    if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "ArrowRight" : "ArrowLeft";
+    if (Math.abs(dx) >= Math.abs(dy) / verticalRatio) return dx > 0 ? "ArrowRight" : "ArrowLeft";
 
     return dy > 0 ? "ArrowDown" : "ArrowUp";
 }
@@ -116,13 +117,15 @@ export function arrowDirection(dx, dy) {
  *
  * A short drag steps once per `stepDistance` along the dominant axis and resets the step anchor, so reversing direction
  * steps back cleanly. Dragging at least `repeatDistance` from where the finger landed starts repeating the dominant
- * direction from that origin until the finger pulls back inside the ring or lifts.
+ * direction from that origin until the finger pulls back inside the ring or lifts. Vertical movement is scaled by
+ * `verticalRatio` so moving up or down requires slightly more drag than left or right.
  */
 export class ArrowPad {
     #onKey;
     #onChange;
     #stepDistance;
     #repeatDistance;
+    #verticalRatio;
     #repeatInterval;
     #setInterval;
     #clearInterval;
@@ -142,6 +145,7 @@ export class ArrowPad {
      *   onChange?: (state: { active: boolean, direction: string | null, repeating: boolean, offsetX: number, offsetY: number }) => void,
      *   stepDistance?: number,
      *   repeatDistance?: number,
+     *   verticalRatio?: number,
      *   repeatInterval?: number,
      *   setInterval?: (fn: () => void, ms: number) => any,
      *   clearInterval?: (id: any) => void,
@@ -152,6 +156,7 @@ export class ArrowPad {
         onChange,
         stepDistance = 14,
         repeatDistance = 44,
+        verticalRatio = 1.4,
         repeatInterval = 75,
         setInterval,
         clearInterval,
@@ -160,6 +165,7 @@ export class ArrowPad {
         this.#onChange = onChange ?? null;
         this.#stepDistance = stepDistance;
         this.#repeatDistance = repeatDistance;
+        this.#verticalRatio = verticalRatio;
         this.#repeatInterval = repeatInterval;
         this.#setInterval = setInterval ?? ((fn, ms) => globalThis.setInterval(fn, ms));
         this.#clearInterval = clearInterval ?? ((id) => globalThis.clearInterval(id));
@@ -181,13 +187,14 @@ export class ArrowPad {
 
         const ox = x - this.#originX;
         const oy = y - this.#originY;
-        const dist = Math.hypot(ox, oy);
+        const soy = oy / this.#verticalRatio;
+        const dist = Math.hypot(ox, soy);
         const reach = dist > 0 ? Math.min(dist, this.#repeatDistance) / this.#repeatDistance : 0;
         const offsetX = dist > 0 ? (ox / dist) * reach * 5 : 0;
-        const offsetY = dist > 0 ? (oy / dist) * reach * 5 : 0;
+        const offsetY = dist > 0 ? (soy / dist) * reach * 5 : 0;
 
         if (dist >= this.#repeatDistance) {
-            const dir = arrowDirection(ox, oy);
+            const dir = arrowDirection(ox, oy, this.#verticalRatio);
 
             this.#direction = dir;
             this.#stepX = x;
@@ -212,7 +219,7 @@ export class ArrowPad {
             this.#stopRepeat();
             this.#stepX = x;
             this.#stepY = y;
-            this.#direction = dist >= this.#stepDistance / 2 ? arrowDirection(ox, oy) : null;
+            this.#direction = dist >= this.#stepDistance / 2 ? arrowDirection(ox, oy, this.#verticalRatio) : null;
             this.#notify(offsetX, offsetY);
 
             return;
@@ -220,10 +227,10 @@ export class ArrowPad {
 
         const sdx = x - this.#stepX;
         const sdy = y - this.#stepY;
-        const stepDist = Math.hypot(sdx, sdy);
+        const stepDist = Math.hypot(sdx, sdy / this.#verticalRatio);
 
         if (stepDist >= this.#stepDistance) {
-            const dir = arrowDirection(sdx, sdy);
+            const dir = arrowDirection(sdx, sdy, this.#verticalRatio);
             const steps = Math.floor(stepDist / this.#stepDistance);
 
             if (dir !== null) {
