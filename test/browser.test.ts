@@ -565,7 +565,7 @@ describe("Control and the keys of the row", () => {
         try {
             await keyboardUp(page);
 
-            for (const label of ["Esc", "Tab", "←", "/"]) {
+            for (const label of ["Esc", "Tab", "Home", "/"]) {
                 await tapKey(page, label);
 
                 expect(await focusedThing(page)).toBe("gt-input");

@@ -46,7 +46,7 @@ const STACK = "M12 3.25 20.5 7.75 12 12.25 3.5 7.75Zm0 8.2 6.2 3.3M3.5 12l8.5 4.
 
 /**
  * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
- * Escape, Tab, sticky modifiers (combinable), navigation arrows, paging, and shell symbols.
+ * Escape, Tab, sticky modifiers (combinable), paging, and shell symbols.
  * `[label, key, character?]`.
  */
 const KEYS = [
@@ -54,10 +54,6 @@ const KEYS = [
     ["Tab", "Tab"],
     ["⌥", "Alt"],
     ["⇧", "Shift"],
-    ["←", "ArrowLeft"],
-    ["↓", "ArrowDown"],
-    ["↑", "ArrowUp"],
-    ["→", "ArrowRight"],
     ["Home", "Home"],
     ["End", "End"],
     ["PgUp", "PageUp"],
