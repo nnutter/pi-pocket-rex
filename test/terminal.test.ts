@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyboardShown, roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
+import { keyboardShown, madeRoom, roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -109,6 +109,23 @@ function compositionRule(): string {
 
     return /\.rex-term-inner\s+\.xterm\s+\.composition-view\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
 }
+
+describe("the room that a keyboard makes in the window", () => {
+    const window = { height: 900, rest: 900, viewportHeight: 900, innerHeight: 900, availHeight: 1000, coarse: true };
+
+    test("is none while the window is as tall as it was", () => {
+        // A keyboard that floats over the window is this: nothing about the window says that it is there.
+        expect(madeRoom(window)).toBe(false);
+    });
+
+    test("is what a keyboard took from the window's own height", () => {
+        expect(madeRoom({ ...window, height: 700 })).toBe(true);
+    });
+
+    test("is what a visual viewport leaves", () => {
+        expect(madeRoom({ ...window, viewportHeight: 500 })).toBe(true);
+    });
+});
 
 describe("the row of keys that a soft keyboard has not got", () => {
     // A window that no keyboard has changed: 900 tall, and the screen above it says the same.

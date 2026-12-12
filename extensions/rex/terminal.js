@@ -64,11 +64,25 @@ export function restingHeight(previous, { height, width, lastWidth, typing }) {
 }
 
 /**
+ * Whether a keyboard made room in the window, and so whether the window says that it is there.
+ *
+ * It says so in two ways: it is shorter than it was with no keyboard over it, or the visual viewport is shorter than
+ * the window. A keyboard that floats over the window does neither, and covers a part of it all the same.
+ */
+export function madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse }) {
+    const dropped = rest > 0 && height < rest - 100;
+    const covered = viewportHeight !== undefined && viewportHeight < innerHeight - 100;
+    const cramped = coarse === true && availHeight !== undefined && innerHeight < availHeight * 0.72;
+
+    return dropped || covered || cramped;
+}
+
+/**
  * Whether a soft keyboard has the window, and so whether the row of keys that it has not got belongs above it.
  *
- * The window says so in two ways: it is shorter than it was with no keyboard over it, or the visual viewport is
- * shorter than the window. A keyboard that floats over the window says neither, and covers a part of it all the same,
- * so `screen` is the page's own word for having seen a key that only a keyboard on the screen could have sent.
+ * A keyboard that floats over the window makes no room and says nothing about itself, so `screen` is the page's own
+ * word for having found one: no room where a keyboard belongs, a key that only a keyboard on the screen could have
+ * sent, or the geometry that Chrome on Android reports for one.
  */
 export function keyboardShown({
     height,
@@ -81,11 +95,9 @@ export function keyboardShown({
     wasUp,
     screen = false,
 }) {
-    const dropped = rest > 0 && height < rest - 100;
-    const covered = viewportHeight !== undefined && viewportHeight < innerHeight - 100;
-    const cramped = coarse === true && availHeight !== undefined && innerHeight < availHeight * 0.72;
+    const room = madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse });
 
-    return (dropped || covered || cramped || screen === true) && (typing === true || wasUp === true);
+    return (room || screen === true) && (typing === true || wasUp === true);
 }
 
 export class TerminalView {

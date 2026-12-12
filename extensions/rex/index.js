@@ -5,7 +5,15 @@
 /** The version of `pocket` this module was written for. */
 export const pocketApi = 1;
 
-import { TerminalView, endedQuietly, keyboardShown, restingHeight, roomHeight, whereName } from "./terminal.js";
+import {
+    TerminalView,
+    endedQuietly,
+    keyboardShown,
+    madeRoom,
+    restingHeight,
+    roomHeight,
+    whereName,
+} from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, SESSION_ICON, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
@@ -90,23 +98,26 @@ function useSoftKeyboard(pocket) {
         if (navigator.maxTouchPoints === 0) return;
 
         const typing = () => document.activeElement?.classList.contains("gt-input") === true;
+        const coarse = () => globalThis.matchMedia("(pointer: coarse)").matches;
 
         const width = { current: window.innerWidth };
 
-        const check = () => {
+        /** What the window says about a keyboard: how tall it is, how tall it was, and the screen that it is in. */
+        const facts = () => {
             const viewport = window.visualViewport;
 
-            const up = keyboardShown({
+            return {
                 height: Math.min(window.innerHeight, viewport?.height ?? window.innerHeight),
                 rest: resting.current,
                 viewportHeight: viewport?.height,
                 innerHeight: window.innerHeight,
                 availHeight: globalThis.screen?.availHeight,
-                coarse: globalThis.matchMedia("(pointer: coarse)").matches,
-                typing: typing(),
-                wasUp: wasUp.current,
-                screen: screen.current,
-            });
+                coarse: coarse(),
+            };
+        };
+
+        const check = () => {
+            const up = keyboardShown({ ...facts(), typing: typing(), wasUp: wasUp.current, screen: screen.current });
 
             wasUp.current = up;
             setUp(up);
@@ -126,10 +137,36 @@ function useSoftKeyboard(pocket) {
             remember();
             check();
         };
+        /*
+         * A keyboard that floats over the window makes no room in it, and a page has no other word for one before the
+         * first key. So the focus of the terminal's own field is the question, and the window still being as tall as it
+         * was a moment later is the answer: a keyboard that belongs under the window has made it shorter by then.
+         */
+        let waiting = 0;
+        const onFocusIn = (event) => {
+            check();
+
+            clearTimeout(waiting);
+
+            const field = event.target;
+
+            if (!(field instanceof Element) || !field.classList.contains("gt-input")) return;
+            if (!coarse()) return;
+
+            waiting = setTimeout(() => {
+                if (!typing() || madeRoom(facts())) return;
+
+                screen.current = true;
+
+                check();
+            }, 350);
+        };
+
         const onFocusOut = () =>
             setTimeout(() => {
                 // A keyboard goes with the focus of the field that it was typing in, and a page that says nothing about
                 // it after that says that it has gone.
+                clearTimeout(waiting);
                 screen.current = false;
 
                 check();
@@ -151,14 +188,14 @@ function useSoftKeyboard(pocket) {
 
         window.addEventListener("resize", onResize);
         window.visualViewport?.addEventListener("resize", check);
-        document.addEventListener("focusin", check);
+        document.addEventListener("focusin", onFocusIn);
         document.addEventListener("focusout", onFocusOut);
         board?.addEventListener?.("geometrychange", onGeometry);
 
         return () => {
             window.removeEventListener("resize", onResize);
             window.visualViewport?.removeEventListener("resize", check);
-            document.removeEventListener("focusin", check);
+            document.removeEventListener("focusin", onFocusIn);
             document.removeEventListener("focusout", onFocusOut);
             board?.removeEventListener?.("geometrychange", onGeometry);
         };
