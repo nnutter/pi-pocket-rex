@@ -389,6 +389,17 @@
     font-size: 16px !important;
 }
 
+/*
+ * The words that a soft keyboard is still composing, which sit at the cursor until the person picks one: xterm's own
+ * stylesheet paints them black on white, whatever the terminal's theme is. That is a box that knows nothing of the
+ * page, and on a light page it is a black hole in the middle of the screen. Its script gives them the terminal's font
+ * and cell; these two lines give them the terminal's colors, so that the words look like the words around them.
+ */
+.rex-term-inner .xterm .composition-view {
+    background: var(--bg);
+    color: var(--text);
+}
+
 /* The screen: a grid of exactly the columns and rows that the pty has, in a monospaced cell. */
 .gt-screen {
     --gt-font: 13px;

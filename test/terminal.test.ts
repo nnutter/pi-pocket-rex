@@ -6,6 +6,8 @@
  * and a keyboard that covers all of it.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { visibleHeight, whereName } from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
@@ -74,5 +76,26 @@ describe("rex-terminal helpers", () => {
         expect(clampFontSize(4)).toBe(9);
         expect(clampFontSize(14.6)).toBe(15);
         expect(clampFontSize(40)).toBe(28);
+    });
+});
+
+/**
+ * The rule that draws the words a soft keyboard is still composing. xterm's own stylesheet paints them black on white,
+ * whatever the theme is, and it cannot be edited here because the package copies it; the page's rule names a class more
+ * than `.xterm .composition-view`, so it wins. A browser would show the result; what decides it is a stylesheet, so
+ * this reads the rule.
+ */
+function compositionRule(): string {
+    const css = readFileSync(join(import.meta.dir, "..", "extensions", "rex", "terminal.css"), "utf8");
+
+    return /\.rex-term-inner\s+\.xterm\s+\.composition-view\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+}
+
+describe("the words a keyboard is still composing", () => {
+    test("are drawn in the terminal's own colors, not xterm's black on white", () => {
+        const rule = compositionRule();
+
+        expect(rule).toContain("background: var(--bg)");
+        expect(rule).toContain("color: var(--text)");
     });
 });
