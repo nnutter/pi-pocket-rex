@@ -22,6 +22,21 @@ const PROMPT = "M5 7l4 4-4 4M12 16h7";
 /** The way back to the keyboard, as a 24×24 stroked path. */
 const KEYBOARD = "M3 14h18M3 10h18M6 18h12M6 6h12";
 
+/** A clipboard, as a 24×24 stroked path for the Paste key. */
+const PASTE_ICON =
+    "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3.5h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1Z";
+
+/** The ISO Escape symbol (⎋), as a 24×24 stroked path. */
+const ESC_ICON = "M12 5a7 7 0 1 1-7 7M12 12L6 6M10 6H6v4";
+
+/** The Tab symbol (⇥), as a 24×24 stroked path. */
+const TAB_ICON = "M4 12h12M11.5 7.5L16 12l-4.5 4.5M20 6v12";
+
+const KEY_ICONS = {
+    Escape: ESC_ICON,
+    Tab: TAB_ICON,
+};
+
 /**
  * A stack of sessions, as a 24×24 stroked path: the rail and the launcher take the app's icons, which are strokes on a
  * 24-unit box, and the sessions page draws the same stack as a 16-unit fill beside a session.
@@ -591,6 +606,21 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
             ${shapes.map((shape) => html`<path d=${shape} />`)}
         </svg>`;
 
+    /** A 24 by 24 stroked icon for a key in the mobile accessory toolbar. */
+    const keyIcon = (path) =>
+        html`<svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+            focusable="false"
+        >
+            <path d=${path} />
+        </svg>`;
+
     // The frame of a box: a square outline whose corners are rounded a little, filled the width of a line of the drawing.
     const FRAME =
         "M2.75 1h10.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V2.75C1 1.784 1.784 1 2.75 1Zm10.5 1.5H2.75a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z";
@@ -859,6 +889,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                   <button
                       class="gt-key gt-round ${armed.ctrl ? "gt-key-on" : ""}"
                       aria-pressed=${armed.ctrl ? "true" : "false"}
+                      aria-label="Control"
                       title="Control, for the next key"
                       onPointerDown=${ctrl}
                       onClick=${ctrl}
@@ -867,29 +898,33 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                   </button>
                   <div class="gt-keyrow">
                       <button
-                          class="gt-key gt-key-paste"
+                          class="gt-key gt-key-paste gt-key-icon"
+                          aria-label="Paste"
                           title="Paste from clipboard"
                           onPointerDown=${pasteClip}
                           onClick=${pasteClip}
                       >
-                          Paste
+                          ${keyIcon(PASTE_ICON)}
                       </button>
                       ${KEYS.map(([label, key, text]) => {
                           const run = key === "Shift" || key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
+                          const glyph = KEY_ICONS[key];
 
                           return html`<button
-                                  class="gt-key ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
-                                  aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
-                                  title=${label}
-                                  onPointerDown=${run}
-                                  onClick=${run}
-                              >
-                                  ${label}
-                              </button>`;
+                              class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
+                              aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
+                              aria-label=${glyph ? label : undefined}
+                              title=${label}
+                              onPointerDown=${run}
+                              onClick=${run}
+                          >
+                              ${glyph ? keyIcon(glyph) : label}
+                          </button>`;
                       })}
                   </div>
                   <button
                       class="gt-key gt-round"
+                      aria-label="Put the keyboard away"
                       title="Put the keyboard away"
                       onPointerDown=${(event) => {
                           setShowTouchBar(false);

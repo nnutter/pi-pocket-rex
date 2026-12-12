@@ -266,7 +266,9 @@ async function tap(page: Page, selector: string): Promise<void> {
  * that counted keys by their place among their siblings found the one after the label that was asked for.
  */
 async function tapKey(page: Page, label: string): Promise<void> {
-    const labels = await page.$$eval(".gt-key", (keys) => keys.map((key) => key.textContent?.trim() ?? ""));
+    const labels = await page.$$eval(".gt-key", (keys) =>
+        keys.map((key) => key.textContent?.trim() || key.getAttribute("aria-label") || ""),
+    );
     const at = labels.indexOf(label);
 
     if (at < 0) throw new Error(`No key ${label} in the row: ${labels.join(" ")}`);
