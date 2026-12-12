@@ -2068,6 +2068,33 @@ export default function createRex(host: Host | null, web: Web) {
     }
 
     /**
+     * The session that a request names, on the machine that it names, attached for the length of `run`.
+     *
+     * Rex shows a session only to a connection that is attached to it. A session that no terminal of this module is
+     * in gets the connection back afterwards, so that a call of the picker's leaves no viewer behind in Rex.
+     */
+    async function onSession<T>(
+        request: WebRequest,
+        run: (client: RexClient, host: RexHost, sessionId: string) => Promise<T>,
+    ): Promise<T> {
+        const named = String(request.body.host ?? "");
+        const host = named === "" ? await ownHost() : await hostOf(named);
+        const sessionId = String(request.body.session ?? "").trim();
+
+        if (sessionId === "") throw web.error(400, "Missing session id.");
+
+        const client = await online(host);
+
+        await client.call("session.attach", { session_id: sessionId });
+
+        try {
+            return await run(client, host, sessionId);
+        } finally {
+            if (!held(host.key, sessionId)) await stepOut(client, sessionId);
+        }
+    }
+
+    /**
      * A tab of the app says that it is here, and says goodbye when it goes.
      *
      * The module ends what no tab is watching when the last one goes. A reload is a goodbye and a hello, a moment
@@ -2199,20 +2226,12 @@ export default function createRex(host: Host | null, web: Web) {
 
     // Renames a Rex session, window, or pane (block).
     web.route("POST", "rename", async (request) => {
-        const named = String(request.body.host ?? "");
-        const host = named === "" ? await ownHost() : await hostOf(named);
         const kind = String(request.body.kind ?? "").trim();
-        const sessionId = String(request.body.session ?? "").trim();
         const windowId = String(request.body.window ?? "").trim();
         const blockId = String(request.body.block ?? "").trim();
         const label = String(request.body.label ?? "").trim().slice(0, 128);
 
-        if (sessionId === "") throw web.error(400, "Missing session id.");
-
-        const client = await online(host);
-        await client.call("session.attach", { session_id: sessionId });
-
-        try {
+        await onSession(request, async (client, host, sessionId) => {
             if (kind === "session") {
                 await client.call("session.set_label", { session_id: sessionId, label });
             } else if (kind === "window") {
@@ -2240,9 +2259,7 @@ export default function createRex(host: Host | null, web: Web) {
             } else {
                 throw web.error(400, `Unknown rename kind: ${kind}`);
             }
-        } finally {
-            if (!held(host.key, sessionId)) await stepOut(client, sessionId);
-        }
+        });
 
         return { ok: true, kind, label };
     }, OWNER_ONLY);
