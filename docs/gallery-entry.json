@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "689a70721d60a226a53b79fdd55de100b7d0d3bb",
+        "commit": "4fb6add273e1029c7facd5b5ae92c7af29fd2a63",
         "path": "extensions"
     },
     "files": [
