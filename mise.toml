@@ -1,6 +1,21 @@
 [tools]
 bun = "latest"
 
+# The hooks of hk.pkl, and the tools that their steps run. The hk version equals the hk-config release that hk.pkl
+# amends: the steps of another hk release are other types, and hk rejects the config. A tool that a step runs has to be
+# here, or the hook fails on a machine that has it nowhere else.
+hk = "2.16.0"
+betterleaks = "latest"
+"github:nnutter/mdlint" = { version = "latest", minimum_release_age = "0" }
+"github:nnutter/timber" = { version = "latest", minimum_release_age = "0" }
+jactionlint = "latest"
+"npm:typescript" = "latest"
+oxfmt = "latest"
+oxlint = "latest"
+pkl = "latest"
+tombi = "latest"
+yamlfmt = "latest"
+
 [tasks."ext:install"]
 description = "Copy the extension into ~/.pi-pocket and install its runtime"
 run = "bun run scripts/install.ts"
