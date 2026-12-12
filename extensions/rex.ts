@@ -187,6 +187,13 @@ export default function createRex(host: Host | null, web: Web) {
     /** The goodbye that waits for a tab to come back, while one waits. */
     let leaving: ReturnType<typeof setTimeout> | null = null;
 
+    /**
+     * The sessions that a terminal is being made in right now, by machine and session, with how many calls are making
+     * one. A look at the picker steps the connection out of a session that no terminal is in, and a terminal is not in
+     * the map until it is made: a session that is being made one in counts as one that this module holds.
+     */
+    const opening = new Map<string, number>();
+
     /** When the ledger was last looked at, so that a run of hellos is one look. */
     let sweptAt = 0;
 
@@ -1598,9 +1605,23 @@ export default function createRex(host: Host | null, web: Web) {
 
     /**
      * Opens a terminal: own the shell in its window, so that the size is this page's, and start streaming its VT bytes.
+     *
+     * The session is marked as one that this module is making a terminal in before the first await, so that a look at
+     * the picker does not step the connection out of it while the terminal is being made.
      */
     async function start(
-        _request: WebRequest,
+        host: RexHost,
+        sessionId: string,
+        shell: Shell,
+        conversation: number,
+        cols: number,
+        rows: number,
+    ): Promise<Terminal> {
+        return await whileOpening(host.key, sessionId, () => makeTerminal(host, sessionId, shell, conversation, cols, rows));
+    }
+
+    /** The terminal that a page opens: the block streamed, and the map that a look at the picker reads. */
+    async function makeTerminal(
         host: RexHost,
         sessionId: string,
         shell: Shell,
@@ -2042,11 +2063,35 @@ export default function createRex(host: Host | null, web: Web) {
 
     /** Whether this module holds a terminal of the session, whether that terminal is still running or not. */
     function held(hostKey: string, sessionId: string): boolean {
+        if (opening.has(`${hostKey}\u0000${sessionId}`)) return true;
+
         for (const terminal of terminals.values()) {
             if (terminal.hostKey === hostKey && terminal.sessionId === sessionId) return true;
         }
 
         return false;
+    }
+
+    /**
+     * Runs one step of making a terminal in a session, while a look at the picker leaves the connection where it is.
+     *
+     * The steps of a terminal are several awaits long, from the attach that reads the session's windows to the call that
+     * puts the terminal in the map. A look that landed between two of them would step the connection out of the session
+     * under the terminal that is being made, and the next call of that terminal would find the connection gone.
+     */
+    async function whileOpening<T>(hostKey: string, sessionId: string, run: () => Promise<T>): Promise<T> {
+        const key = `${hostKey}\u0000${sessionId}`;
+
+        opening.set(key, (opening.get(key) ?? 0) + 1);
+
+        try {
+            return await run();
+        } finally {
+            const left = (opening.get(key) ?? 1) - 1;
+
+            if (left <= 0) opening.delete(key);
+            else opening.set(key, left);
+        }
     }
 
     /** Looks at the ledger, unless it looked a moment ago: a page that reloads is a hello, not a reason to ask again. */
@@ -2322,9 +2367,11 @@ export default function createRex(host: Host | null, web: Web) {
         // that cannot see it.
         if (picked) {
             try {
-                await client.call("session.attach", { session_id: sessionId });
+                shell = await whileOpening(host.key, sessionId, async () => {
+                    await client.call("session.attach", { session_id: sessionId });
 
-                shell = await shellAt(client, host.key, sessionId, pickedBlock);
+                    return await shellAt(client, host.key, sessionId, pickedBlock);
+                });
             } catch {
                 // The shell that the person picked is gone: the window closed, or the session went with it. The
                 // terminal opens the shell of the conversation instead, and the page forgets the choice.
@@ -2335,9 +2382,11 @@ export default function createRex(host: Host | null, web: Web) {
         if (shell === undefined) {
             sessionId = await pocketSession(host);
 
-            await client.call("session.attach", { session_id: sessionId });
+            shell = await whileOpening(host.key, sessionId, async () => {
+                await client.call("session.attach", { session_id: sessionId });
 
-            shell = await shellFor(request, host, sessionId, conversation, fresh);
+                return await shellFor(request, host, sessionId, conversation, fresh);
+            });
         }
 
         // A pane that a person chose in the panel is the pane that a fresh open returns to, when it is a pane of the
@@ -2387,7 +2436,7 @@ export default function createRex(host: Host | null, web: Web) {
             throw web.error(429, `That is ${MAX_TERMINALS} terminals at once. End one first.`);
         }
 
-        const terminal = await start(request, host, sessionId, shell, conversation, cols, rows);
+        const terminal = await start(host, sessionId, shell, conversation, cols, rows);
         const found = await panesOf(client, host.key, sessionId, shell.windowId).catch(() => ({
             windowLabel: terminal.windowLabel,
             panes: [] as PaneRow[],
@@ -2465,7 +2514,7 @@ export default function createRex(host: Host | null, web: Web) {
             endpoint: anchor.hostKey,
             local: false,
         };
-        const terminal = await start(request, host, anchor.sessionId, shell, anchor.conversation, anchor.cols, anchor.rows);
+        const terminal = await start(host, anchor.sessionId, shell, anchor.conversation, anchor.cols, anchor.rows);
         const found = await panesOf(client, anchor.hostKey, anchor.sessionId, anchor.windowId).catch(() => ({
             windowLabel: anchor.windowLabel,
             panes: [] as PaneRow[],
