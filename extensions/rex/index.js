@@ -355,10 +355,27 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     const hasSplits = panes.length > 1 && state.layout != null && state.hostKey && state.sessionId;
     const [zoomed, setZoomed] = useState(false);
     const [activeBlock, setActiveBlock] = useState("");
-    const splitMode = hasSplits && !zoomed;
+    // A target that the picker chose is the page's, and it is opening now: the page shows the view that holds it rather
+    // than the leaves of the split that it is leaving.
+    const [switching, setSwitching] = useState(false);
+    const splitMode = hasSplits && !zoomed && !switching;
 
     /** The view of whichever pane currently has focus (active split leaf in split mode, or the single view in zoomed/single mode). */
     const view = () => (splitMode ? (activeViewRef.current ?? made.current) : made.current);
+
+    /**
+     * Opens the shell that the picker chose.
+     *
+     * In split mode the surface in front is one leaf of a window, and a leaf only ever opens its own block, so the tap
+     * did nothing. The pick belongs to the page, so the page leaves the split and opens it in the view that holds it; the
+     * split tree follows the state that the new shell publishes.
+     */
+    const switchToTarget = () => {
+        setSwitching(true);
+        setActiveBlock("");
+        activeViewRef.current = null;
+        void (made.current?.switchTarget() ?? Promise.resolve()).finally(() => setSwitching(false));
+    };
 
     // A panel shows only in a session, so a terminal with no session has one surface, and no button to leave it by. The
     // button's act is the module's: it moves the terminal to the other surface, which draws the same shell.
@@ -593,13 +610,13 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
             JSON.stringify(win === undefined ? { host: host.key } : { host: host.key, session: win.session, block: win.block }),
         );
         setSwitcherOpen(false);
-        void view()?.switchTarget();
+        switchToTarget();
     };
 
     const pickOwnInPlace = () => {
         globalThis.localStorage?.removeItem(targetKeyOf(pocket));
         setSwitcherOpen(false);
-        void view()?.switchTarget();
+        switchToTarget();
     };
 
     /**
@@ -616,12 +633,12 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
      * shell must not close the panel under the picker.
      */
     const closingInPlace = (closed) => {
-        if (showsRow(closed)) view()?.hold();
+        if (showsRow(closed)) made.current?.hold();
     };
 
     /** A row that a person closed in the sheet: the terminal opens the target that is left in its place. */
     const closedInPlace = (closed) => {
-        if (showsRow(closed)) void view()?.switchTarget();
+        if (showsRow(closed)) switchToTarget();
     };
 
     return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
