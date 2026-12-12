@@ -100,6 +100,175 @@ export function keyboardShown({
     return (room || screen === true) && (typing === true || wasUp === true);
 }
 
+/**
+ * Which arrow key a drag points to: the axis that moved further wins, and no movement names no key.
+ */
+export function arrowDirection(dx, dy) {
+    if (dx === 0 && dy === 0) return null;
+    if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "ArrowRight" : "ArrowLeft";
+
+    return dy > 0 ? "ArrowDown" : "ArrowUp";
+}
+
+/**
+ * The gesture behind the row's arrow-movement key: hold and drag to step the cursor one cell at a time, or drag past
+ * the outer ring to repeat the arrow while held.
+ *
+ * A short drag steps once per `stepDistance` along the dominant axis and resets the step anchor, so reversing direction
+ * steps back cleanly. Dragging at least `repeatDistance` from where the finger landed starts repeating the dominant
+ * direction from that origin until the finger pulls back inside the ring or lifts.
+ */
+export class ArrowPad {
+    #onKey;
+    #onChange;
+    #stepDistance;
+    #repeatDistance;
+    #repeatInterval;
+    #setInterval;
+    #clearInterval;
+
+    #active = false;
+    #originX = 0;
+    #originY = 0;
+    #stepX = 0;
+    #stepY = 0;
+    #direction = null;
+    #repeating = false;
+    #timer = null;
+
+    /**
+     * @param {{
+     *   onKey: (key: string) => void,
+     *   onChange?: (state: { active: boolean, direction: string | null, repeating: boolean, offsetX: number, offsetY: number }) => void,
+     *   stepDistance?: number,
+     *   repeatDistance?: number,
+     *   repeatInterval?: number,
+     *   setInterval?: (fn: () => void, ms: number) => any,
+     *   clearInterval?: (id: any) => void,
+     * }} options
+     */
+    constructor({
+        onKey,
+        onChange,
+        stepDistance = 14,
+        repeatDistance = 44,
+        repeatInterval = 75,
+        setInterval,
+        clearInterval,
+    }) {
+        this.#onKey = onKey;
+        this.#onChange = onChange ?? null;
+        this.#stepDistance = stepDistance;
+        this.#repeatDistance = repeatDistance;
+        this.#repeatInterval = repeatInterval;
+        this.#setInterval = setInterval ?? ((fn, ms) => globalThis.setInterval(fn, ms));
+        this.#clearInterval = clearInterval ?? ((id) => globalThis.clearInterval(id));
+    }
+
+    start(x, y) {
+        this.#stopRepeat();
+        this.#active = true;
+        this.#originX = x;
+        this.#originY = y;
+        this.#stepX = x;
+        this.#stepY = y;
+        this.#direction = null;
+        this.#notify(0, 0);
+    }
+
+    move(x, y) {
+        if (!this.#active) return;
+
+        const ox = x - this.#originX;
+        const oy = y - this.#originY;
+        const dist = Math.hypot(ox, oy);
+        const reach = dist > 0 ? Math.min(dist, this.#repeatDistance) / this.#repeatDistance : 0;
+        const offsetX = dist > 0 ? (ox / dist) * reach * 5 : 0;
+        const offsetY = dist > 0 ? (oy / dist) * reach * 5 : 0;
+
+        if (dist >= this.#repeatDistance) {
+            const dir = arrowDirection(ox, oy);
+
+            this.#direction = dir;
+            this.#stepX = x;
+            this.#stepY = y;
+
+            if (!this.#repeating && dir !== null) {
+                this.#repeating = true;
+                this.#onKey(dir);
+                this.#timer = this.#setInterval(() => {
+                    if (this.#active && this.#repeating && this.#direction !== null) {
+                        this.#onKey(this.#direction);
+                    }
+                }, this.#repeatInterval);
+            }
+
+            this.#notify(offsetX, offsetY);
+
+            return;
+        }
+
+        if (this.#repeating) {
+            this.#stopRepeat();
+            this.#stepX = x;
+            this.#stepY = y;
+            this.#direction = dist >= this.#stepDistance / 2 ? arrowDirection(ox, oy) : null;
+            this.#notify(offsetX, offsetY);
+
+            return;
+        }
+
+        const sdx = x - this.#stepX;
+        const sdy = y - this.#stepY;
+        const stepDist = Math.hypot(sdx, sdy);
+
+        if (stepDist >= this.#stepDistance) {
+            const dir = arrowDirection(sdx, sdy);
+            const steps = Math.floor(stepDist / this.#stepDistance);
+
+            if (dir !== null) {
+                for (let i = 0; i < steps; i++) this.#onKey(dir);
+                this.#direction = dir;
+            }
+
+            this.#stepX = x;
+            this.#stepY = y;
+        } else if (dist < this.#stepDistance / 2) {
+            this.#direction = null;
+        }
+
+        this.#notify(offsetX, offsetY);
+    }
+
+    stop() {
+        if (!this.#active && this.#timer === null) return;
+
+        this.#stopRepeat();
+        this.#active = false;
+        this.#direction = null;
+        this.#notify(0, 0);
+    }
+
+    #stopRepeat() {
+        if (this.#timer !== null) {
+            this.#clearInterval(this.#timer);
+            this.#timer = null;
+        }
+
+        this.#repeating = false;
+    }
+
+    #notify(offsetX, offsetY) {
+        this.#onChange?.({
+            active: this.#active,
+            direction: this.#direction,
+            repeating: this.#repeating,
+            offsetX,
+            offsetY,
+        });
+    }
+}
+
 export class TerminalView {
     #pocket;
     #container;

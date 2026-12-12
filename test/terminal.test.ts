@@ -8,7 +8,15 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { keyboardShown, madeRoom, roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
+import {
+    ArrowPad,
+    arrowDirection,
+    keyboardShown,
+    madeRoom,
+    roomHeight,
+    visibleHeight,
+    whereName,
+} from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -164,5 +172,104 @@ describe("the words a keyboard is still composing", () => {
 
         expect(rule).toContain("background: var(--bg)");
         expect(rule).toContain("color: var(--text)");
+    });
+});
+
+describe("the arrow-movement key", () => {
+    function makePad() {
+        const keys: string[] = [];
+        const states: Array<{ active: boolean; direction: string | null; repeating: boolean }> = [];
+        let tick: (() => void) | null = null;
+        let cleared = 0;
+
+        const pad = new ArrowPad({
+            onKey: (key: string) => keys.push(key),
+            onChange: (state: { active: boolean; direction: string | null; repeating: boolean }) => states.push(state),
+            setInterval: (fn: () => void) => {
+                tick = fn;
+
+                return 1;
+            },
+            clearInterval: () => {
+                tick = null;
+                cleared++;
+            },
+        });
+
+        return { pad, keys, states, fire: () => tick?.(), cleared: () => cleared };
+    }
+
+    test("picks the arrow on the axis that moved further", () => {
+        expect(arrowDirection(0, 0)).toBeNull();
+        expect(arrowDirection(10, 4)).toBe("ArrowRight");
+        expect(arrowDirection(-10, -4)).toBe("ArrowLeft");
+        expect(arrowDirection(3, -12)).toBe("ArrowUp");
+        expect(arrowDirection(-3, 12)).toBe("ArrowDown");
+    });
+
+    test("ignores a small tremor within the deadzone", () => {
+        const { pad, keys } = makePad();
+
+        pad.start(100, 100);
+        pad.move(105, 104);
+        pad.move(96, 98);
+        pad.stop();
+
+        expect(keys).toEqual([]);
+    });
+
+    test("steps one arrow per threshold and reverses cleanly", () => {
+        const { pad, keys } = makePad();
+
+        pad.start(100, 100);
+        pad.move(115, 100);
+        pad.move(130, 100);
+        pad.move(115, 100);
+        pad.move(115, 85);
+        pad.move(115, 100);
+        pad.stop();
+
+        expect(keys).toEqual(["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"]);
+    });
+
+    test("repeats while held past the outer ring and switches direction on the fly", () => {
+        const { pad, keys, states, fire } = makePad();
+
+        pad.start(100, 100);
+        pad.move(150, 100);
+        fire();
+        fire();
+        pad.move(100, 50);
+        fire();
+        pad.stop();
+        fire();
+
+        expect(keys).toEqual(["ArrowRight", "ArrowRight", "ArrowRight", "ArrowUp"]);
+        expect(states.at(-1)).toMatchObject({ active: false, direction: null, repeating: false });
+    });
+
+    test("stops repeating when the finger pulls back inside the ring", () => {
+        const { pad, keys, fire, cleared } = makePad();
+
+        pad.start(100, 100);
+        pad.move(150, 100);
+        fire();
+        pad.move(120, 100);
+        fire();
+        pad.move(105, 100);
+        pad.stop();
+
+        expect(keys).toEqual(["ArrowRight", "ArrowRight", "ArrowLeft"]);
+        expect(cleared()).toBe(1);
+    });
+
+    test("ignores moves after stop", () => {
+        const { pad, keys } = makePad();
+
+        pad.start(100, 100);
+        pad.stop();
+        pad.move(160, 100);
+
+        expect(keys).toEqual([]);
     });
 });
