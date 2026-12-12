@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { visibleHeight, whereName } from "../extensions/rex/terminal.js";
+import { roomHeight, visibleHeight, whereName } from "../extensions/rex/terminal.js";
 import { clampFontSize, decodeBase64Bytes, isTerminalReply } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -31,6 +31,25 @@ describe("the part of a box that is in sight", () => {
 
     test("keeps a box that fits inside the part that is left, and no more", () => {
         expect(visibleHeight({ top: 100, bottom: 300 }, { top: 0, height: 800 })).toBe(200);
+    });
+});
+
+describe("the room that the window leaves the page", () => {
+    test("is the whole box when the window shows all of it", () => {
+        expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 800 })).toBe(600);
+    });
+
+    test("ends above the row of keys that a tablet keeps under the window", () => {
+        // A hardware keyboard on an Android tablet leaves a row of keys there, and the window stays as tall as it was.
+        expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 552 })).toBe(552);
+    });
+
+    test("is nothing to add up when the window has no visual viewport", () => {
+        expect(roomHeight({ top: 0, bottom: 600 }, null)).toBeNull();
+    });
+
+    test("is the box again when a person has zoomed into the window", () => {
+        expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 300, scale: 2 })).toBeNull();
     });
 });
 

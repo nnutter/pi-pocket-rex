@@ -5,7 +5,7 @@
 /** The version of `pocket` this module was written for. */
 export const pocketApi = 1;
 
-import { TerminalView, endedQuietly, keyboardShown, restingHeight, visibleHeight, whereName } from "./terminal.js";
+import { TerminalView, endedQuietly, keyboardShown, restingHeight, roomHeight, whereName } from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, SESSION_ICON, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
@@ -149,16 +149,17 @@ function useSoftKeyboard(pocket) {
 }
 
 /**
- * Makes the page as tall as the part of the window that a keyboard leaves.
+ * Makes the page as tall as the part of the window that a person can see.
  *
- * A phone's keyboard does not change the window: the page is still drawn as tall as it was, and the lines that the
- * keyboard covers are the lines that a person is typing on. The visual viewport is the part that is left, so while the
- * keyboard is up the page is that tall, and the screen's last line sits above the keyboard rather than behind it.
+ * A keyboard does not change the window on every kind of it: a phone's keyboard covers the lower part of the window,
+ * and so does the row of keys that an Android tablet keeps under it while a hardware keyboard is on. The lines behind
+ * either are lines that a person is typing on, and cannot read. The visual viewport is the part that is left, so the
+ * page is that tall, and the screen's last line sits above the keyboard or the row rather than behind it.
  *
  * The room is the box that the app gives the page, less its padding: a panel beside a conversation and a page in its
  * place are different sizes, and the keyboard covers the same height of each.
  */
-function useKeyboardRoom(pocket, root, up) {
+function useVisibleRoom(pocket, root) {
     const { useEffect } = pocket;
 
     useEffect(() => {
@@ -166,23 +167,20 @@ function useKeyboardRoom(pocket, root, up) {
         const area = page?.parentElement ?? null;
         const view = window.visualViewport;
 
-        // A window with no visual viewport changes its own height for a keyboard, and the app's box already follows it.
+        // A window with no visual viewport is one whose own height follows a keyboard, and the app's box already does.
         if (page === null || area === null || view === undefined || view === null) return;
 
         const fit = () => {
-            if (!up) {
-                page.style.height = "";
-
-                return;
-            }
-
             const style = getComputedStyle(area);
             const room = area.getBoundingClientRect();
             const top = room.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
             const bottom = top + area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-            const height = visibleHeight({ top, bottom }, { top: view.offsetTop, height: view.height });
+            const height = roomHeight(
+                { top, bottom },
+                { top: view.offsetTop, height: view.height, scale: view.scale },
+            );
 
-            page.style.height = height > 0 ? `${height}px` : "";
+            page.style.height = height === null ? "" : `${height}px`;
         };
 
         fit();
@@ -196,7 +194,7 @@ function useKeyboardRoom(pocket, root, up) {
             view.removeEventListener("scroll", fit);
             page.style.height = "";
         };
-    }, [up]);
+    }, []);
 }
 
 /** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
@@ -336,7 +334,7 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
     const root = useRef(null);
     const box = useRef(null);
 
-    useKeyboardRoom(pocket, root, keyboard);
+    useVisibleRoom(pocket, root);
 
     const made = useRef(null);
     const activeViewRef = useRef(null);

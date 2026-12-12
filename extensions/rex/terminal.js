@@ -17,6 +17,26 @@ export function visibleHeight({ top, bottom }, { top: viewTop, height: viewHeigh
 }
 
 /**
+ * How tall a page is, in the box that the app gives it, when the window shows less of that box than the box is tall.
+ *
+ * A keyboard does not always make the window shorter: a phone's keyboard covers the lower part of the window, and so
+ * does the row of keys that an Android tablet keeps under it while a hardware keyboard is on. The page is still as tall
+ * as the window, and the lines behind that row are lines that a person cannot see. The visual viewport is the part
+ * that is left, so a page that is as tall as the two share keeps its last line above the row. A window with no visual
+ * viewport is one whose own height follows the keyboard, and whose box already does: there is nothing to add up, which
+ * is what `null` says. Nor is a window that a person has zoomed into one that a keyboard covers: it shows a part of the
+ * page because it is close to it, and the box is the box.
+ */
+export function roomHeight(box, view) {
+    if (view === null || view === undefined) return null;
+    if (Math.abs((view.scale ?? 1) - 1) > 0.01) return null;
+
+    const height = visibleHeight(box, view);
+
+    return height > 0 ? height : null;
+}
+
+/**
  * What the bar calls the terminal: the window or pane that it shows, or what it is doing while it has no name yet. A
  * terminal that a page has not opened is connecting, and not a terminal that cannot be named.
  */
