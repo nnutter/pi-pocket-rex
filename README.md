@@ -82,8 +82,10 @@ There are two ways to the picker, and either one is two taps:
 
 The machine that the terminal is on has a **tick** beside it, and so does the pane that it shows. Tap a session under
 another machine and the terminal opens this conversation's window there. Tap a pane and the terminal opens the shell
-in that pane. From then on `Control+Backquote` returns to the same one, and the bar says which machine and window it
-is. Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
+in that pane, and the bar says which machine and window it is. That choice lasts while the terminal is open, and a
+reload comes back to it. A terminal that a person opens again after closing the panel shows this conversation's own
+window, in the Pi Pocket session on the machine that they chose: a shell that they visited is not a place to come back
+to, but the machine is. Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
 
 The bar's own button opens the same list in place, over the terminal, as **Switch session or pane**: a tap there changes
 what the terminal shows without leaving it, and a cross there closes a row without leaving it either. Closing the row

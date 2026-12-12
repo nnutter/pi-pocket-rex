@@ -327,7 +327,7 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
     </div>`;
 }
 
-function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onChoose, forgetTarget }) {
+function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTarget, own, onChoose, forgetTarget }) {
     const { html, useEffect, useRef, useState } = pocket;
 
     const [state, setState] = useState({});
@@ -344,6 +344,9 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
     // The page's way out, through a ref: a shell that ends asks the page that a person has now to close, and not the one
     // that the first drawing of the page was made with.
     const closeNow = useRef(close);
+    // A terminal that a person opened again shows this conversation's own window until a shell is in it; from then on
+    // the switcher moves it, as it moves a terminal that a page loaded with.
+    const ownFirst = useRef(own === true);
 
     closeNow.current = close;
 
@@ -438,13 +441,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, onCho
         const view = new TerminalView(pocket, {
             container: box.current,
             onState: (next) => {
+                if (next.connecting === false && next.error === null) ownFirst.current = false;
                 setState(next);
                 if (next.pane) setActiveBlock((prev) => prev || next.pane);
                 if (typeof next.zoomed === "string" && next.zoomed !== "") setZoomed(true);
             },
             onClose: () => closeNow.current(),
             keyboardUp: () => keyboardRef.current,
-            target: () => target(),
+            target: () => (ownFirst.current ? ownTarget() : target()),
             forgetTarget: () => forgetTarget(),
         });
 
@@ -871,6 +875,14 @@ export default function setup(pocket) {
     // When the terminal last moved between its surfaces, so that one tap moves it one time.
     let switchedAt = 0;
 
+    /**
+     * Whether this tab has shown the terminal since the page loaded, and whether the shell in it is moving to the other
+     * surface rather than the terminal opening again. A page that loads comes back to the shell that the switcher last
+     * showed; a terminal that a person opens again after closing it shows this conversation's own window.
+     */
+    let shown = false;
+    let moving = false;
+
     /** Moves the terminal to its other surface, unless it moved a moment ago. */
     const switchSurface = (surface) => {
         const now = Date.now();
@@ -878,6 +890,7 @@ export default function setup(pocket) {
         if (now - switchedAt < 400) return;
 
         switchedAt = now;
+        moving = true;
 
         if (surface === "panel") {
             // The panel goes first: a page shows with the panel still set behind it, and the panel comes back when the
@@ -901,6 +914,17 @@ export default function setup(pocket) {
         if (found === null) return {};
 
         return found.block ? { host: found.host, session: found.session, block: found.block } : { host: found.host };
+    };
+
+    /**
+     * What a terminal that a person opens again shows: this conversation's own window, in the Pi Pocket session on the
+     * machine that the pick names. A shell that a person visited is not a place to come back to, but the machine that
+     * they work on is, and a fresh page load comes back to the shell itself.
+     */
+    const ownTargetOf = () => {
+        const found = chosen(pocket);
+
+        return found !== null && typeof found.host === "string" && found.host !== "" ? { host: found.host } : {};
     };
 
     /** A row of the picker: a machine, or a window in one, which becomes what the terminal shows. */
@@ -931,17 +955,32 @@ export default function setup(pocket) {
     const chooseSession = () => pocket.openPage("sessions");
 
     /** The terminal, on the surface that it is given: `pocket.page` and `pocket.panel` both take the fields that it has. */
-    const Terminal = ({ close, surface }) =>
-        html`<${TerminalPage}
+    const Terminal = ({ close, surface }) => {
+        // The first terminal of a page load comes back to where it was; one that a person opens again, after the panel
+        // closed, is this conversation's own window. The bar's surface button moves the same shell rather than opening
+        // one, so that comes back to where it was too.
+        const [keep] = pocket.useState(() => {
+            const reuse = !shown || moving;
+
+            shown = true;
+            moving = false;
+
+            return reuse;
+        });
+
+        return html`<${TerminalPage}
             pocket=${pocket}
             close=${close}
             setOpen=${setOpen}
             surface=${surface}
             onSwitch=${switchSurface}
             target=${targetOf}
+            ownTarget=${ownTargetOf}
+            own=${!keep}
             onChoose=${chooseSession}
             forgetTarget=${forgetChosen}
         />`;
+    };
     const AsPanel = ({ close }) => html`<${Terminal} close=${close} surface="panel" />`;
     const AsPage = ({ close }) => html`<${Terminal} close=${close} surface="page" />`;
 
