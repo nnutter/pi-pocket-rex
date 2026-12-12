@@ -108,7 +108,7 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
         send(event: string, data: unknown) {
             sent.push({ event, data });
 
-            for (const listener of [...waiting]) {
+            for (const listener of waiting.slice()) {
                 if (listener.event !== event) continue;
                 if (listener.matches !== undefined && !listener.matches(data)) continue;
 
@@ -187,7 +187,7 @@ export function fakeWeb(options: { settings?: Record<string, string | number | b
     };
 
     function emit(event: string, data: unknown): void {
-        for (const listener of [...(listeners.get(event) ?? [])]) listener(data as never);
+        for (const listener of Array.from(listeners.get(event) ?? [])) listener(data as never);
     }
 
     return {

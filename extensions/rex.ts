@@ -1503,6 +1503,7 @@ export default function createRex(host: Host | null, web: Web) {
         if (!hasOsc) return;
 
         const text = Buffer.from(chunk).toString("utf8");
+        // oxlint-disable-next-line no-control-regex -- a title is the program's bytes, escape sequences and all.
         const matches = text.matchAll(/\u001b\]([02]);([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
         let latest = "";
 
@@ -1532,6 +1533,7 @@ export default function createRex(host: Host | null, web: Web) {
         if (!hasOsc) return;
 
         const text = Buffer.from(chunk).toString("utf8");
+        // oxlint-disable-next-line no-control-regex -- the status is the program's bytes, escape sequences and all.
         const matches = text.matchAll(/\u001b\]7501;([^\u0007\u001b]*)(?:\u0007|\u001b\\)/g);
 
         for (const match of matches) {
@@ -1750,7 +1752,7 @@ export default function createRex(host: Host | null, web: Web) {
 
         // A conversation that was archived while no panel was open still owns its panes, so they close from the ledger
         // and not only from the terminals that are still open.
-        for (const [hostKey] of [...ledger]) {
+        for (const [hostKey] of Array.from(ledger)) {
             const found = ledger.get(hostKey)?.conversations.get(String(conversation));
 
             if (found === undefined) continue;
@@ -1892,7 +1894,7 @@ export default function createRex(host: Host | null, web: Web) {
         // both of them have gone.
         const sessions = sessionsOf([...terminals.values()]);
 
-        for (const terminal of [...terminals.values()]) unwatch(terminal);
+        for (const terminal of Array.from(terminals.values())) unwatch(terminal);
 
         for (const session of sessions) await letGoOf(session);
     }
@@ -1995,7 +1997,7 @@ export default function createRex(host: Host | null, web: Web) {
             try {
                 const client = await online(host);
 
-                for (const [sessionId, blocks] of [...sessions]) {
+                for (const [sessionId, blocks] of Array.from(sessions)) {
                     // A session that a terminal of this module is in is not one to clean up: the blocks in it are
                     // being watched.
                     if (held(host.key, sessionId)) continue;
@@ -2004,7 +2006,7 @@ export default function createRex(host: Host | null, web: Web) {
                     // conflict otherwise. The look attaches first, so that the blocks that a dead tab left can close.
                     await client.call("session.attach", { session_id: sessionId }).catch(() => {});
 
-                    for (const blockId of [...blocks]) {
+                    for (const blockId of Array.from(blocks)) {
                         if (holds(host.key, blockId)) continue;
 
                         // A shell that a conversation owns is not an orphan: the person comes back to it, and the
@@ -2336,7 +2338,7 @@ export default function createRex(host: Host | null, web: Web) {
     ): void {
         const closed = new Set<string>();
 
-        for (const terminal of [...terminals.values()]) {
+        for (const terminal of Array.from(terminals.values())) {
             if (terminal.hostKey !== hostKey) continue;
             if (kind === "pane" ? terminal.blockId !== blockId : terminal.sessionId !== sessionId) continue;
             if (kind === "window" && terminal.windowId !== windowId) continue;
@@ -2972,6 +2974,7 @@ export function layoutOfWindow(window: RexWindow, terminalBlocks: readonly strin
  * content line keeps the cursor on the exact line across any viewport height.
  */
 export function normalizeVtSnapshot(content: string, targetRows = 0): string {
+    // oxlint-disable-next-line no-control-regex -- a snapshot is escape sequences, so the cursor's is one too.
     const cup = /\u001b\[(\d+);(\d+)H$/.exec(content);
 
     if (cup === null) return content;
@@ -2979,12 +2982,14 @@ export function normalizeVtSnapshot(content: string, targetRows = 0): string {
     const cupRow = Number(cup[1]);
     const cupCol = Number(cup[2]);
     const body = content.slice(0, cup.index);
+    // oxlint-disable-next-line no-control-regex -- the alternate screen is asked for by one of these sequences.
     const altScreen = /\u001b\[\?(?:47|1047|1049)h/.test(body);
     const lines = body.split("\r\n");
 
     let trailingEmpty = 0;
 
     for (let i = lines.length - 1; i >= 0; i--) {
+        // oxlint-disable-next-line no-control-regex -- the reset that a screen dump ends its colors with.
         const plain = lines[i]!.replace(/\u001b\[0?m/g, "");
         if (plain === "") trailingEmpty++;
         else break;

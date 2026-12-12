@@ -881,8 +881,6 @@ describe("the width of a cell", () => {
             await page.waitForSelector(".gt-panes .gt-row");
             await settle(page, 600);
 
-            const before = await cellWidth(page);
-
             // The stand-in goes, and the font arrives: from here the page draws with another font than the one it
             // measured its cells with.
             await page.evaluate(() => {
@@ -1330,7 +1328,7 @@ describe("the wheel of a laptop", () => {
             );
 
             // A jump shows one line at once and then another; a glide passes through the ones between.
-            expect([...new Set(seen)].length).toBeGreaterThanOrEqual(3);
+            expect(new Set(seen).size).toBeGreaterThanOrEqual(3);
             expect(Number(await firstLine(page))).toBeLessThan(atBottom);
         } finally {
             await page.close();
@@ -1541,19 +1539,6 @@ describe("how a shell's end is read", () => {
 });
 
 describe("the bar above the screen", () => {
-    /** The bar's buttons, by the class that says what they do. */
-    const bar = (page: Page) =>
-        page.$eval(".gt-bar", (element) => {
-            const buttons = [...element.querySelectorAll(".button")] as HTMLElement[];
-            return {
-                words: (element.textContent ?? "").replaceAll("\n", "").trim(),
-                icons: buttons.map((each) => ({
-                    label: each.getAttribute("title") ?? "",
-                    svg: each.querySelector("svg") !== null,
-                })),
-            };
-        });
-
     test("says which Rex session it is, and nothing about the shell's title or folder", async () => {
         const page = await openPhone();
 
@@ -1641,12 +1626,6 @@ describe("the bar above the screen", () => {
         try {
             const row = await page.$eval(".gt-bar", (bar) => {
                 const buttons = [...bar.querySelectorAll(".button")].filter((each) => each.getClientRects().length > 0);
-                const at = (label: string) => {
-                    const button = buttons.find((each) => each.getAttribute("title") === label);
-
-                    return button === undefined ? null : button.getBoundingClientRect();
-                };
-
                 return {
                     order: buttons.map((each) => each.getAttribute("title")),
                     lastRight: Math.round(window.innerWidth - buttons.at(-1)!.getBoundingClientRect().right),

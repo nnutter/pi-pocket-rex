@@ -463,7 +463,7 @@ export function fakeRex(options: FakeRexOptions = {}): FakeRex {
         },
         // 1001 is a connection that went away: not a stream that the block ended, which a resume must not restart.
         drop: () => {
-            for (const socket of [...dataSockets]) (socket as { close: (code: number) => void }).close(1001);
+            for (const socket of Array.from(dataSockets)) (socket as { close: (code: number) => void }).close(1001);
         },
         stop: () => server.stop(true),
     };

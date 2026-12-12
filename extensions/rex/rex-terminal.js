@@ -42,6 +42,7 @@ const APPLE = /Mac|iPhone|iPad/.test(
  * xterm's replies would inject duplicate `^[[21;1R` / `^[[?1;2c` garbage at the shell prompt.
  */
 const TERMINAL_REPLY_RE =
+    // oxlint-disable-next-line no-control-regex -- the replies that a terminal gives are escape sequences.
     /^(?:\x1b\[[?>=]?[\d;]*[cnR]|\x1b\[\??\d+;\d+\$y|\x1bP>\|[^\x1b]*\x1b\\|\x1b\]1[012];rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))+$/;
 
 export function isTerminalReply(data) {

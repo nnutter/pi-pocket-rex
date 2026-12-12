@@ -15,7 +15,7 @@ import {
     roomHeight,
     whereName,
 } from "./terminal.js";
-import { NEW_SESSION_ICON, PickerPage, SESSION_ICON, chosen, targetKeyOf } from "./picker.js";
+import { NEW_SESSION_ICON, PickerPage, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
 const PROMPT = "M5 7l4 4-4 4M12 16h7";
@@ -37,12 +37,6 @@ const KEY_ICONS = {
     Escape: ESC_ICON,
     Tab: TAB_ICON,
 };
-
-/**
- * A stack of sessions, as a 24×24 stroked path: the rail and the launcher take the app's icons, which are strokes on a
- * 24-unit box, and the sessions page draws the same stack as a 16-unit fill beside a session.
- */
-const STACK = "M12 3.25 20.5 7.75 12 12.25 3.5 7.75Zm0 8.2 6.2 3.3M3.5 12l8.5 4.5 8.5-4.5M3.5 16.25l8.5 4.5 8.5-4.5";
 
 /**
  * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
@@ -518,7 +512,7 @@ function ArrowPadKey({ pocket, onPress, onKeep }) {
     </button>`;
 }
 
-function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTarget, own, onChoose, forgetTarget }) {
+function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTarget, own, forgetTarget }) {
     const { html, useEffect, useRef, useState } = pocket;
 
     const [state, setState] = useState({});
@@ -720,7 +714,6 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
     const FRAME =
         "M2.75 1h10.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25V2.75C1 1.784 1.784 1 2.75 1Zm10.5 1.5H2.75a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25Z";
 
-    const PLUS = "M8 4a.75.75 0 0 1 .75.75v2.5h2.5a.75.75 0 0 1 0 1.5h-2.5v2.5a.75.75 0 0 1-1.5 0v-2.5h-2.5a.75.75 0 0 1 0-1.5h2.5v-2.5A.75.75 0 0 1 8 4Z";
     // A glass with a minus in it, and one with a plus: the letters' size, smaller or larger.
     const MINUS =
         "M4.5 6.75h6a.75.75 0 0 1 0 1.5h-6a.75.75 0 0 1 0-1.5Z";
@@ -1177,9 +1170,6 @@ export default function setup(pocket) {
         globalThis.localStorage?.removeItem(targetKeyOf(pocket));
     };
 
-    /** The picker, from the terminal's own bar: choosing another machine should not mean leaving the terminal first. */
-    const chooseSession = () => pocket.openPage("sessions");
-
     /** The terminal, on the surface that it is given: `pocket.page` and `pocket.panel` both take the fields that it has. */
     const Terminal = ({ close, surface }) => {
         // The first terminal of a page load comes back to where it was; one that a person opens again, after the panel
@@ -1203,7 +1193,6 @@ export default function setup(pocket) {
             target=${targetOf}
             ownTarget=${ownTargetOf}
             own=${!keep}
-            onChoose=${chooseSession}
             forgetTarget=${forgetChosen}
         />`;
     };
