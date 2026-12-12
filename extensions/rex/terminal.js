@@ -74,6 +74,7 @@ export class TerminalView {
     #closeTimer = null;
     #switching = false;
     #held = null;
+    #again = false;
     #waiting = [];
     #sending = false;
     #reading = false;
@@ -417,6 +418,12 @@ export class TerminalView {
             if (!this.#destroyed) this.#publish({ error: error.message, connecting: false });
         } finally {
             this.#opening = false;
+
+            // A switch that landed while this open was reading the pick is the open that comes after it.
+            if (this.#again) {
+                this.#again = false;
+                await this.switchTarget();
+            }
         }
     }
 
@@ -606,6 +613,14 @@ export class TerminalView {
         // page moves to the target that is left.
         clearTimeout(this.#closeTimer);
         this.#closeTimer = null;
+
+        // An open that is in flight read the pick when it started, so a switch that lands during it comes after it.
+        if (this.#opening) {
+            this.#again = true;
+
+            return;
+        }
+
         this.#switching = true;
 
         try {
