@@ -6,6 +6,7 @@
 export const pocketApi = 1;
 
 import {
+    ArrowPad,
     TerminalView,
     endedQuietly,
     keyboardShown,
@@ -421,6 +422,104 @@ function SplitTree({ node, pocket, hostKey, sessionId, labels, activeBlock, onAc
             />
         </div>
     </div>`;
+}
+
+/**
+ * The row's arrow-movement key: hold and drag to step the cursor one cell at a time, or drag past the outer ring to
+ * repeat the arrow while held. Captures the pointer so dragging outside the button keeps moving the cursor without
+ * taking focus from the terminal.
+ */
+function ArrowPadKey({ pocket, onPress, onKeep }) {
+    const { html, useEffect, useRef, useState } = pocket;
+    const [padState, setPadState] = useState({
+        active: false,
+        direction: null,
+        repeating: false,
+        offsetX: 0,
+        offsetY: 0,
+    });
+    const pressRef = useRef(onPress);
+    const keepRef = useRef(onKeep);
+    const pointerRef = useRef(null);
+    const padRef = useRef(null);
+
+    pressRef.current = onPress;
+    keepRef.current = onKeep;
+
+    useEffect(() => {
+        const pad = new ArrowPad({
+            onKey: (key) => pressRef.current(key),
+            onChange: (next) => setPadState(next),
+        });
+
+        padRef.current = pad;
+
+        return () => {
+            pad.stop();
+            padRef.current = null;
+        };
+    }, []);
+
+    const onPointerDown = (event) => {
+        if (event.cancelable) event.preventDefault();
+        keepRef.current();
+        pointerRef.current = event.pointerId;
+
+        try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+        } catch {}
+
+        padRef.current?.start(event.clientX, event.clientY);
+    };
+
+    const onPointerMove = (event) => {
+        if (pointerRef.current !== event.pointerId) return;
+        if (event.cancelable) event.preventDefault();
+        padRef.current?.move(event.clientX, event.clientY);
+    };
+
+    const finish = (event) => {
+        if (pointerRef.current !== event.pointerId) return;
+        if (event.cancelable) event.preventDefault();
+        pointerRef.current = null;
+
+        try {
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+        } catch {}
+
+        padRef.current?.stop();
+        keepRef.current();
+    };
+
+    const onClick = (event) => {
+        if (event.cancelable) event.preventDefault();
+        keepRef.current();
+    };
+
+    const dir = padState.direction;
+    const nubStyle = `transform: translate(${(padState.offsetX * 0.45).toFixed(2)}px, ${(padState.offsetY * 0.45).toFixed(2)}px)`;
+
+    return html`<button
+        class="gt-key gt-round gt-pad ${padState.active ? "is-active" : ""} ${padState.repeating ? "is-repeating" : ""}"
+        data-dir=${dir ?? undefined}
+        aria-label="Move cursor"
+        title="Hold and drag to move the cursor"
+        onPointerDown=${onPointerDown}
+        onPointerMove=${onPointerMove}
+        onPointerUp=${finish}
+        onPointerCancel=${finish}
+        onLostPointerCapture=${finish}
+        onClick=${onClick}
+    >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path class="gt-pad-arrow ${dir === "ArrowUp" ? "is-lit" : ""}" d="M12 4.6 14.3 7.6H9.7Z" />
+            <path class="gt-pad-arrow ${dir === "ArrowRight" ? "is-lit" : ""}" d="M19.4 12 16.4 14.3V9.7Z" />
+            <path class="gt-pad-arrow ${dir === "ArrowDown" ? "is-lit" : ""}" d="M12 19.4 9.7 16.4h4.6Z" />
+            <path class="gt-pad-arrow ${dir === "ArrowLeft" ? "is-lit" : ""}" d="M4.6 12 7.6 9.7v4.6Z" />
+            <circle class="gt-pad-nub" cx="12" cy="12" r="2.1" style=${nubStyle} />
+        </svg>
+    </button>`;
 }
 
 function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTarget, own, onChoose, forgetTarget }) {
@@ -922,6 +1021,14 @@ function TerminalPage({ pocket, close, setOpen, surface, onSwitch, target, ownTa
                           </button>`;
                       })}
                   </div>
+                  <${ArrowPadKey}
+                      pocket=${pocket}
+                      onPress=${(key) => view()?.press(key)}
+                      onKeep=${() => {
+                          view()?.keepKeys();
+                          view()?.focus();
+                      }}
+                  />
                   <button
                       class="gt-key gt-round"
                       aria-label="Put the keyboard away"

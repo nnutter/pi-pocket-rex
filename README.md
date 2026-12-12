@@ -154,7 +154,8 @@ Rex are one program. Rex encodes them with the modes that the running program se
 are what the program asked for. Command belongs to Pi Pocket on an Apple keyboard; Control is the shell's everywhere.
 
 A soft keyboard has no Escape and no Control, so the panel puts a row above it: a round Control, a band of keys that
-scrolls sideways, and a round button that puts the keyboard away. Tapping a modifier arms it for the next key, whether
+scrolls sideways, a round arrow-movement pad (hold and drag to step the cursor, or drag farther to repeat while held),
+and a round button that puts the keyboard away. Tapping a modifier arms it for the next key, whether
 that is one of the row's or a letter of the keyboard below. The row waits for a keyboard that is on the screen, which
 the page knows three ways: a window that a keyboard made shorter, the geometry that Chrome on Android reports for one (a
 floating keyboard has a rect of its own), and the focus of the terminal's own field in a window that a keyboard left as

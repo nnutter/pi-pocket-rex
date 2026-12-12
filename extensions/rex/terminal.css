@@ -725,6 +725,43 @@
     display: none;
 }
 
+/* The arrow-movement key: touch-action none keeps a drag on the pad instead of scrolling the page. */
+.gt-pad {
+    touch-action: none;
+}
+
+.gt-pad.is-active {
+    background: color-mix(in srgb, var(--accent) 18%, var(--card));
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.gt-pad.is-repeating {
+    background: color-mix(in srgb, var(--accent) 28%, var(--card));
+    border-color: var(--accent);
+}
+
+.gt-pad-arrow {
+    fill: currentColor;
+    opacity: 0.7;
+    transition:
+        opacity 80ms ease,
+        fill 80ms ease;
+}
+
+.gt-pad.is-active .gt-pad-arrow.is-lit {
+    fill: var(--accent);
+    opacity: 1;
+}
+
+.gt-pad-nub {
+    fill: currentColor;
+    transition: transform 60ms linear;
+}
+
+.gt-pad.is-active .gt-pad-nub {
+    fill: var(--accent);
+}
+
 /* The words of a note take the room that its buttons leave. */
 .gt-note-said {
     flex: 1;
