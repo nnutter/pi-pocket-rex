@@ -459,7 +459,7 @@ test("lists the terminals that it holds, with the machine that each is on", asyn
     path: "terminals",
   });
 
-  expect(listing.max).toBe(8);
+  expect(listing.max).toBe(24);
   expect(listing.terminals).toHaveLength(1);
   expect(listing.terminals[0]).toMatchObject({ id: terminal.id, host: server.url, alive: true });
 });

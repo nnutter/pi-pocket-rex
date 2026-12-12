@@ -41,8 +41,13 @@ const TERMINAL_CREATOR = "com.superlogical.terminal";
  */
 const POCKET_SESSION = "Pi Pocket";
 
-/** The most terminals at once. Beyond it, a new one is refused. */
-const MAX_TERMINALS = 8;
+/**
+ * The most terminals at once. Beyond it, a new one is refused.
+ *
+ * Rex sets no limit of its own, so this is the module's: each terminal is a data stream of its own, and it keeps up to
+ * `MAX_REPLAY_BYTES` of output for a page that opens it again, which is the memory that this number bounds.
+ */
+const MAX_TERMINALS = 24;
 
 /** How long a terminal that ended stays in the list, so its page can say what happened. */
 const KEEP_ENDED_MS = 15 * 60_000;
