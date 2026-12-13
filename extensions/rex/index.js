@@ -298,6 +298,7 @@ function SplitLeaf({
   onZoom,
   onClosePane,
   onLayoutChange,
+  onRefresh,
   onSoftKey,
   onHardKey,
 }) {
@@ -311,11 +312,23 @@ function SplitLeaf({
       container: box.current,
       onState: (next) => {
         setLeafState(next);
-        if (Array.isArray(next.panes) && next.layout !== undefined) {
+        if (Array.isArray(next.panes) && next.layout !== null && next.layout !== undefined) {
           onLayoutChange?.(next);
         }
       },
-      onClose: () => onClosePane?.(block),
+      onEnded: (found) => {
+        // A layout that is left is the page's to draw; a window that has no pane left has closed with its last one,
+        // and the page that shows it goes with it.
+        if (found !== null) {
+          onLayoutChange?.(found);
+
+          return;
+        }
+
+        // The module no longer watches the pane: a person closed it, in the picker or in Rex, and the page reads the
+        // window again to see what it holds.
+        onRefresh?.();
+      },
       onActivate: () => onActivate?.(block, view),
       onSoftKey: () => onSoftKey?.(),
       onHardKey: () => onHardKey?.(),
@@ -324,7 +337,6 @@ function SplitLeaf({
     });
 
     viewRef.current = view;
-    if (focused) onActivate?.(block, view);
     view.open().catch(() => {});
 
     return () => {
@@ -332,6 +344,12 @@ function SplitLeaf({
       view.destroy();
     };
   }, [hostKey, sessionId, block]);
+
+  // The leaf that the page shows is the one that acts for it, and a leaf that the pane beside it leaves behind takes
+  // its place without a tap.
+  useEffect(() => {
+    if (focused) onActivate?.(block, viewRef.current);
+  }, [focused]);
 
   const activate = () => {
     onActivate?.(block, viewRef.current);
@@ -384,6 +402,7 @@ function SplitTree({
   onZoom,
   onClosePane,
   onLayoutChange,
+  onRefresh,
   onSoftKey,
   onHardKey,
 }) {
@@ -404,6 +423,7 @@ function SplitTree({
       onZoom=${onZoom}
       onClosePane=${onClosePane}
       onLayoutChange=${onLayoutChange}
+      onRefresh=${onRefresh}
       onSoftKey=${onSoftKey}
       onHardKey=${onHardKey}
     />`;
@@ -426,6 +446,7 @@ function SplitTree({
         onZoom=${onZoom}
         onClosePane=${onClosePane}
         onLayoutChange=${onLayoutChange}
+        onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
         onHardKey=${onHardKey}
       />
@@ -442,6 +463,7 @@ function SplitTree({
         onZoom=${onZoom}
         onClosePane=${onClosePane}
         onLayoutChange=${onLayoutChange}
+        onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
         onHardKey=${onHardKey}
       />
@@ -600,7 +622,17 @@ function TerminalPage({
   const splitMode = hasSplits && !zoomed && !switching;
 
   /** The view of whichever pane currently has focus (active split leaf in split mode, or the single view in zoomed/single mode). */
-  const view = () => (splitMode ? (activeViewRef.current ?? made.current) : made.current);
+  const view = () => {
+    const found = splitMode ? (activeViewRef.current ?? made.current) : made.current;
+
+    // A leaf that a pane's end left behind is gone, and the view that the page keeps is the one that still acts for it.
+    return found !== null && !found.destroyed ? found : made.current;
+  };
+
+  // Whether the split tree draws the window, read when a shell ends long after the drawing that made the page.
+  const splitNow = useRef(false);
+
+  splitNow.current = splitMode;
 
   /**
    * Opens the shell that the picker chose.
@@ -628,7 +660,51 @@ function TerminalPage({
     setActiveBlock(block);
     void made.current?.switchPane(block);
   };
-  const closePane = (block) => () => void view()?.closePane(block);
+
+  /**
+   * Closes a pane of the window and shows another one, or closes the panel when the window has no pane left.
+   *
+   * A pane is one of several, and its end is not the end of the terminal: the window that is left is what the panel
+   * shows. A split draws each pane itself, and the page shows the pane that is left when the split is left, so the
+   * view behind the split moves to it only when it is the one that a tap shows.
+   */
+  const closePaneAt = async (block) => {
+    const anchor = made.current;
+
+    if (!block || anchor === null) return;
+
+    // The shell that the view shows is about to end, and that end is this page's to answer.
+    const shown = anchor.pane === block;
+
+    if (shown) anchor.hold();
+
+    const found = await anchor.closePane(block);
+
+    if (found === null) {
+      if (shown) anchor.release();
+
+      return;
+    }
+
+    const left = found.panes;
+
+    if (left.length === 0) {
+      closeNow.current();
+
+      return;
+    }
+
+    // A view that is hidden does not resize the pane that a leaf draws: the split keeps it where it is, and the page
+    // moves it to a pane that is left when the split is left.
+    if (shown && !splitNow.current) {
+      await anchor.switchPane(left[0].block);
+      anchor.release();
+    }
+
+    setActiveBlock((prev) => (prev === block ? left[0].block : prev));
+  };
+
+  const closePane = (block) => () => void closePaneAt(block);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const handleActivateLeaf = (block, leafView) => {
@@ -671,6 +747,28 @@ function TerminalPage({
       flash: next.flash ?? prev.flash,
       armed: next.armed ?? prev.armed,
     }));
+
+    const left = Array.isArray(next.panes) ? next.panes : [];
+
+    // The window lost its last pane, and closed with it: there is nothing left for the panel to show.
+    if (Array.isArray(next.panes) && next.panes.length === 0) {
+      closeNow.current();
+
+      return;
+    }
+
+    if (left.length === 0) return;
+
+    // A pane that a leaf showed is gone, and so is the view of it: the focus moves to a pane that is still here.
+    setActiveBlock((prev) => (left.some((row) => row.block === prev) ? prev : left[0].block));
+
+    // A window that is left with one pane is no longer a split, and the view that a tap shows is the one that this
+    // leaf was beside: it shows the pane that is left, so that the pane is not dropped with the split.
+    const only = left.length === 1 ? left[0] : null;
+
+    if (only !== null && made.current !== null && made.current.pane !== only.block) {
+      void made.current.switchPane(only.block);
+    }
   };
 
   useEffect(() => {
@@ -679,10 +777,34 @@ function TerminalPage({
       onState: (next) => {
         if (next.connecting === false && next.error === null) ownFirst.current = false;
         setState(next);
-        if (next.pane) setActiveBlock((prev) => prev || next.pane);
+        setActiveBlock((prev) => {
+          const pane = next.pane;
+
+          if (pane === undefined || pane === "") return prev;
+
+          const known = Array.isArray(next.panes) ? next.panes : [];
+
+          if (prev === "" || known.length === 0) return pane;
+
+          return known.some((row) => row.block === prev) ? prev : pane;
+        });
         if (typeof next.zoomed === "string" && next.zoomed !== "") setZoomed(true);
       },
-      onClose: () => closeNow.current(),
+      onEnded: (found) => {
+        const left = found === null ? [] : found.panes;
+
+        // The window closed with its last pane, or the module no longer watches this shell: either way there is
+        // nothing left for the panel to show.
+        if (left.length === 0) {
+          closeNow.current();
+
+          return;
+        }
+
+        // A split draws its own panes, and a view behind it does not resize the pane that a leaf draws. The pane that
+        // is left moves the view when the split is left.
+        if (!splitNow.current) void made.current?.switchPane(left[0].block);
+      },
       onSoftKey: () => raiseRow(),
       onHardKey: () => putRowAway(),
       keyboardUp: () => keyboardRef.current,
@@ -992,8 +1114,9 @@ function TerminalPage({
               activeBlock=${activeBlock || state.pane}
               onActivate=${handleActivateLeaf}
               onZoom=${handleZoomBlock}
-              onClosePane=${(block) => void view()?.closePane(block)}
+              onClosePane=${(block) => void closePaneAt(block)}
               onLayoutChange=${handleLeafLayoutChange}
+              onRefresh=${() => void made.current?.refreshPanes()}
               onSoftKey=${raiseRow}
               onHardKey=${putRowAway}
             />`
