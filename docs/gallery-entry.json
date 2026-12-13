@@ -24,8 +24,8 @@
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "fd54649b8bcda0f3f6078cf825e64d31d5e861303a67234ecffeb4348d9a9588",
-            "size": 120251
+            "sha256": "d298470e72adc76fb4f4b3bc093b4afb1da9e10c85c3c256efe0c00cb7eb0522",
+            "size": 125485
         },
         {
             "name": "_rex-client.ts",

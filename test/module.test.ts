@@ -124,15 +124,20 @@ function module(
  * The ledger that a restart left the module: the machine, the session that Pi Pocket keeps on it, the shell that the
  * conversation of these tests opened in it, and the window that holds that shell.
  */
-function ledgerFor(server: FakeRex, conversation = "7"): Record<string, unknown> {
+function ledgerFor(
+  server: FakeRex,
+  conversation = "7",
+  window = "window:1",
+  block = "block:1",
+): Record<string, unknown> {
   return {
     [server.url]: {
-      blocks: { "session:1": ["block:1"] },
+      blocks: { "session:1": [block] },
       conversations: {
         [conversation]: {
           session: "session:1",
-          window: "window:1",
-          block: "block:1",
+          window,
+          block,
           title: "Here",
           folder: root,
         },
@@ -948,9 +953,34 @@ test("makes a window again, when Rex no longer holds the window of the conversat
   expect(conversationsOf(fake.state)[server.url]?.["7"]?.window).not.toBe("window:1");
 });
 
-test("does not take the window of another conversation, that a person made in Rex", async () => {
-  // A window that carries the conversation's name, but that this module did not make: a person made it in Rex.
+test("comes back to the window that carries the conversation's name when the ledger lost it", async () => {
+  // A ledger from an older version kept no windows, and a lost one forgets them: the window is still there, with the
+  // conversation's name and a shell in its folder. The conversation comes back to it rather than making a second one.
   const server = serve();
+  const fake = module(server, { ledger: { [server.url]: { blocks: {}, conversations: {} } } });
+
+  server.requests.length = 0;
+
+  const answer = await open(fake, server);
+
+  expect(methods(server)).not.toContain("session.new_window");
+  expect(answer.terminal).toMatchObject({
+    session: "session:1",
+    block: "block:1",
+    windowLabel: "Here",
+    owned: false,
+  });
+  expect(conversationsOf(fake.state)[server.url]?.["7"]).toMatchObject({
+    session: "session:1",
+    window: "window:1",
+    block: "block:1",
+  });
+});
+
+test("does not take a window of the conversation's name that runs in another folder", async () => {
+  // A window that carries the conversation's name, but whose shell runs in another folder: it is not this
+  // conversation's window, whatever its name.
+  const server = serve({ cwd: "/home/nnutter/worktrees/another/place" });
   const fake = module(server, { ledger: { [server.url]: { blocks: {}, conversations: {} } } });
 
   server.requests.length = 0;
@@ -963,6 +993,35 @@ test("does not take the window of another conversation, that a person made in Re
     window_label: "Here 2",
   });
   expect(answer.terminal).toMatchObject({ block: "block:made-1" });
+});
+
+test("comes back to the window of the conversation's own name, from a second one that a free name made", async () => {
+  // A free name made "Here 2" because a window named "Here" was already there, which is the window that the
+  // conversation had before the ledger lost it. That one is the conversation's window, and the second one is not.
+  const second: FakeWindow = {
+    window_id: "window:2",
+    label: "Here 2",
+    blocks: [{ block_id: "block:2", creator_name: "com.superlogical.terminal", label: "Here 2" }],
+  };
+  const server = serve({ windows: { "session:1": [here(), second] } });
+  const fake = module(server, {
+    ledger: ledgerFor(server, "7", "window:2", "block:2"),
+  });
+
+  server.requests.length = 0;
+
+  const answer = await open(fake, server);
+
+  expect(methods(server)).not.toContain("session.new_window");
+  expect(answer.terminal).toMatchObject({ block: "block:1", windowLabel: "Here" });
+  expect(conversationsOf(fake.state)[server.url]?.["7"]).toMatchObject({
+    window: "window:1",
+    block: "block:1",
+  });
+
+  // The shell of the second window keeps running, given back to Rex rather than closed by a look at the ledger.
+  expect(methods(server)).toContain("session.disown_block");
+  expect(ledgerOf(fake.state)[server.url]?.["session:1"]).not.toContain("block:2");
 });
 
 test("works in the session that the windows of its conversations are in, when two carry the name", async () => {

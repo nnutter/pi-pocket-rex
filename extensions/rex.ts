@@ -848,8 +848,10 @@ export default function createRex(host: Host | null, web: Web) {
    * window for it.
    *
    * The window of a conversation is the one that the ledger holds for it, so that a person who reloads the page, or
-   * opens the terminal from another tab, comes back to the shell that they left. The folder of the conversation is
-   * the check: a shell that runs in another folder is not the shell of this conversation, whatever the ledger says.
+   * opens the terminal from another tab, comes back to the shell that they left. A window named after the
+   * conversation comes first when the ledger holds no window for it: an older version kept no windows, and a ledger
+   * that was lost forgets them, but the window is still there. The folder of the conversation is the check: a shell
+   * that runs in another folder is not the shell of this conversation, whatever the ledger or the name says.
    */
   async function shellFor(
     request: WebRequest,
@@ -862,7 +864,36 @@ export default function createRex(host: Host | null, web: Web) {
     const windows = (await view(client, sessionId)).windows ?? [];
     const name = windowName(request.sessions(), conversation);
     const folder = folderOf(request.sessions(), conversation);
-    const own = windowOf(host.key, conversation, folder, windows);
+    let own = windowOf(host.key, conversation, folder, windows);
+
+    // A window that carries the conversation's name is the conversation's own while no other conversation claims it,
+    // and the ledger's window is no answer when it is a window that a free name made for this one before. A window
+    // that a person renamed is left alone: only a name with the number of a free name says that a second one was made.
+    if (!fresh && conversation !== 0) {
+      const held = ledger.get(host.key)?.conversations.get(String(conversation));
+      const numbered = own === undefined || numberedName((own.label ?? "").trim(), name);
+
+      if (numbered) {
+        const named = await windowNamed(
+          client,
+          host.key,
+          sessionId,
+          conversation,
+          name,
+          folder,
+          windows,
+        );
+
+        if (named !== undefined) {
+          // A second window that a free name made is not the conversation's any more: its shells go back to Rex,
+          // which keeps them running, rather than to a look at the ledger that would close what no conversation owns.
+          if (held !== undefined) await giveBack(client, host.key, sessionId, held);
+
+          own = named;
+          claimWindow(host.key, conversation, recordOf(sessionId, named, name, folder));
+        }
+      }
+    }
 
     // The name of a window is the name of its conversation, and a person reads both. A conversation that a person
     // renamed gives its window the new name, so that Rex shows the name that the person knows.
@@ -879,7 +910,12 @@ export default function createRex(host: Host | null, web: Web) {
       // A window that still holds the shell that a person left is the one that a reload comes back to. Rex focus
       // is not that shell: a person who focused another pane in Rex.app did not ask Pi Pocket to open that pane.
       if (ownPane !== undefined)
-        return { windowId: own.window_id, blockId: primary, windowLabel: name, owned: true };
+        return {
+          windowId: own.window_id,
+          blockId: primary,
+          windowLabel: name,
+          owned: mine(host.key, sessionId, primary),
+        };
 
       if (panes.length > 0) {
         prunePanes(host.key, sessionId, own.window_id, panes);
@@ -1087,6 +1123,115 @@ export default function createRex(host: Host | null, web: Web) {
     if (window === undefined) forgetWindow(hostKey, found.block);
 
     return window;
+  }
+
+  /**
+   * A window named after a conversation that no other conversation has claimed, and whose shell runs in its folder.
+   *
+   * The ledger says which window is a conversation's because two conversations can carry one name. So a window named
+   * after this conversation is its own only while no other conversation's entry holds it, and while its shell runs in
+   * the conversation's folder: a shell that cannot say where it runs is taken at its name.
+   */
+  async function windowNamed(
+    client: RexClient,
+    hostKey: string,
+    sessionId: string,
+    conversation: number,
+    name: string,
+    folder: string,
+    windows: readonly RexWindow[],
+  ): Promise<RexWindow | undefined> {
+    const claimed = new Set<string>();
+    const held = ledger.get(hostKey)?.conversations;
+
+    if (held !== undefined) {
+      for (const [key, said] of held) {
+        if (key === String(conversation) || said.session !== sessionId) continue;
+
+        claimed.add(said.window);
+      }
+    }
+
+    for (const window of windows) {
+      if ((window.label ?? "").trim() !== name) continue;
+      if (claimed.has(window.window_id)) continue;
+
+      const panes = terminalPanes(window);
+      const first = panes[0];
+
+      if (first === undefined) continue;
+
+      const running = await folderAt(client, sessionId, first.block_id as string);
+
+      if (running !== "" && running !== folder) continue;
+
+      return window;
+    }
+
+    return undefined;
+  }
+
+  /** Whether a window's name is one that a new window took when the name was taken already: "Here 2", "Here 3". */
+  function numberedName(label: string, name: string): boolean {
+    if (!label.startsWith(`${name} `)) return false;
+
+    return /^[2-9][0-9]*$/.test(label.slice(name.length + 1));
+  }
+
+  /** What the ledger says about a window that was found by its name: its shell, its panes, and the conversation. */
+  function recordOf(
+    sessionId: string,
+    window: RexWindow,
+    title: string,
+    folder: string,
+  ): Conversation {
+    const panes = terminalPanes(window).map((each) => each.block_id as string);
+    const focused = window.focused_block_id ?? "";
+
+    return {
+      session: sessionId,
+      window: window.window_id,
+      block: panes.includes(focused) ? focused : panes[0]!,
+      title,
+      folder,
+      panes,
+    };
+  }
+
+  /**
+   * Says that a window is a conversation's in place of the one that the ledger held: a window named after the
+   * conversation is the one that a fresh open comes back to.
+   *
+   * A window that this module made keeps the first of the conversation's windows, which `rememberWindow` is for. This
+   * one is for a window that was there before the ledger knew the conversation, so it replaces what was known.
+   */
+  function claimWindow(hostKey: string, conversation: number, found: Conversation): void {
+    machineOf(hostKey).conversations.set(String(conversation), found);
+    saveLedger();
+  }
+
+  /**
+   * Gives the shells of a window that is no longer a conversation's back to Rex, so that they keep running: a look at
+   * the ledger closes a block that no conversation owns, and a second window that a free name made is the person's.
+   */
+  async function giveBack(
+    client: RexClient,
+    hostKey: string,
+    sessionId: string,
+    found: Conversation,
+  ): Promise<void> {
+    const blocks = found.panes.filter((each) => mine(hostKey, sessionId, each));
+
+    if (blocks.length === 0) return;
+
+    await client
+      .call("session.disown_block", { session_id: sessionId, block_ids: blocks })
+      .catch(() => {});
+
+    for (const blockId of blocks) {
+      forgetBlock(hostKey, blockId);
+      forgetPane(hostKey, blockId);
+    }
   }
 
   /**

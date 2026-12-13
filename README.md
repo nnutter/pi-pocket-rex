@@ -186,7 +186,8 @@ The one exception is a person's own tap: the cross in the picker closes the sess
 A session that an older Pi Pocket made for a conversation is such a session, because the file that it kept was a list of names; `rex session ls` shows it, and `rex session kill <id>` clears it.
 
 A file from a version that kept only the sessions and the blocks says nothing about the windows.
-The first shell of each conversation after that version starts a window of its own, and the look closes the shells that the older version left behind.
+A conversation whose file holds no window comes back to the window that carries its name and runs in its folder, and takes it as its own, rather than starting a second one beside it.
+A window that another conversation's entry holds, or whose shell runs in another folder, is not its own, so it gets a window of its own.
 
 ## The font
 
