@@ -4,7 +4,7 @@ A real terminal in Pi Pocket, hosted by [Rex](https://www.superlogical.com/rex/d
 
 The shell is not this extension's.
 It lives in a Rex session, on this machine or on another one over Tailscale, where Rex keeps it and where a person can also reach it from Rex's own app.
-This extension is a window onto those terminals: it opens one Rex session of its own, named **Pi Pocket**, gives each conversation a window in it, named after the conversation, streams raw VT bytes directly to the browser for local 60/120fps scrollback and touch selection, and sends keys, pastes, mouse events, and resizes back to Rex.
+This extension is a window onto those terminals: it opens one Rex session of its own, named **Pi Pocket**, gives each conversation a window in it, named after the conversation, streams raw VT bytes directly to the browser for local 60/120fps scrollback and touch scrolling, and sends keys, pastes, mouse events, and resizes back to Rex.
 
 ## What it needs
 
@@ -101,7 +101,7 @@ The folder is short: its last three parts, and a mark that there were more.
   `/rex-send` slash commands, and HTTP routes for hosts, terminals, panes (split right/below, close), input, paste, focus, clipboard, and resize.
 - `extensions/_rex-client.ts` — decoupled Rex server connection: control WebSocket, requests/events, and resumable data stream with snapshot/APC filtering.
 - `extensions/rex/rex-terminal.js` — decoupled `<rex-terminal>` Web Component wrapping pre-bundled `xterm.js` +
-  `FitAddon` + `WebLinksAddon` + `WebglAddon` (with DOM fallback), theme token sync, two-finger pinch-to-zoom, sticky modifiers, OSC 52 clipboard, and terminal auto-reply suppression.
+  `FitAddon` + `WebLinksAddon` + `WebglAddon` (with DOM fallback), theme token sync, a finger's pan and throw of the scrollback, two-finger pinch-to-zoom, sticky modifiers, OSC 52 clipboard, and terminal auto-reply suppression.
 - `extensions/rex/terminal.js` — thin Pi Pocket controller connecting SSE/API routes to `<rex-terminal>`.
 - `extensions/rex/index.js` — panel/page shell, in-place quick-switcher overlay, pane strip (switch/close), and iOS &
   Android touch accessory bar with Paste and combinable modifiers.
@@ -149,7 +149,9 @@ being typed behind the keyboard.
 While the row is up, the page is as tall as the part of the window that the keyboard leaves, and the shell gets the rows that fit there.
 
 A wheel, or a finger that travels down the screen, moves the view through the scrollback.
+A finger that leaves quickly throws the view on, and it coasts to a stop.
 Typing brings it back to the prompt, since the line that a person types must be the line that they can see.
+A program on the other screen, such as `less` or `vim`, has no scrollback to move, so a finger there sends Up and Down, as a wheel does.
 
 A shell that a person leaves says nothing: its panel just goes, whatever the status of the last command was.
 A shell that a signal stopped keeps the panel with what happened and a **New shell** button.

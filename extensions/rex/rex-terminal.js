@@ -281,6 +281,11 @@ export class RexTerminalElement extends BaseElement {
   #pressed = false;
   #pinchStartDist = 0;
   #pinchStartFont = DEFAULT_FONT;
+  #pan = new TouchPan();
+  #pending = 0;
+  #scrollFrame = 0;
+  #smooth = null;
+  #arrows = false;
   #mounted = false;
   #stops = [];
 
@@ -316,6 +321,8 @@ export class RexTerminalElement extends BaseElement {
 
     const host = document.createElement("div");
     host.className = "rex-term-inner";
+    // A finger on the screen is the terminal's: the page may not take its gesture for a scroll of its own.
+    host.style.touchAction = "none";
     this.append(host);
     this.#host = host;
 
@@ -348,7 +355,7 @@ export class RexTerminalElement extends BaseElement {
 
     this.#enableWebgl();
     this.#wireEvents(term, host);
-    this.#wirePinchZoom(host);
+    this.#wireTouches(host);
     this.#wireObservers(host);
 
     requestAnimationFrame(() => this.fit(false));
@@ -412,6 +419,7 @@ export class RexTerminalElement extends BaseElement {
        */
       if (event.type === "keydown" && event.key !== "Unidentified" && event.keyCode !== 229) {
         this.#pressed = true;
+        this.#stopThrow();
         this.#emit("rex-hard-key", {});
       }
 
@@ -468,6 +476,9 @@ export class RexTerminalElement extends BaseElement {
     // Raw terminal input (keystrokes, soft-keyboard text, SGR mouse reports).
     const dataSub = term.onData((data) => {
       if (isTerminalReply(data)) return;
+
+      // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
+      this.#stopThrow();
 
       // If mobile sticky modifiers are armed and a soft keyboard emitted a single character via IME,
       // route it as a modified Rex key event so Ctrl+C / Alt+B work from iOS & Android keyboards.
@@ -547,6 +558,7 @@ export class RexTerminalElement extends BaseElement {
         if (text) {
           event.preventDefault();
           event.stopImmediatePropagation();
+          this.#stopThrow();
           this.#emit("rex-paste", { text });
         }
       };
@@ -596,42 +608,194 @@ export class RexTerminalElement extends BaseElement {
     );
   }
 
-  #wirePinchZoom(host) {
+  /**
+   * A finger on the terminal, and the two gestures that one or two of them are: a drag through the scrollback, and a
+   * pinch of the font.
+   *
+   * The scrollback is the only way back to what a program printed before, and xterm's viewport answers a wheel and
+   * nothing else, so a phone, which has no wheel, can reach no line above the screen. A finger that travels moves the
+   * view, and a finger that stays is still a tap that gives the keys.
+   */
+  #wireTouches(host) {
     const onTouchStart = (event) => {
-      if (event.touches.length === 2) {
-        this.#pinchStartDist = pinchDistance(event.touches);
-        this.#pinchStartFont = this.#fontSize;
+      if (event.touches.length === 1) {
+        this.#pan.line = this.#lineHeight();
+        this.#pan.start(event.touches[0].clientY, performance.now());
+        this.#arrows = this.#arrowKeys();
+        this.#holdSmooth();
+
+        return;
       }
+
+      // A second finger is a pinch, not a pan: the view stops where it is, and so does a throw.
+      this.#pan.cancel();
+      this.#pinchStartDist = event.touches.length === 2 ? pinchDistance(event.touches) : 0;
+      this.#pinchStartFont = this.#fontSize;
     };
 
     const onTouchMove = (event) => {
-      if (event.touches.length !== 2 || this.#pinchStartDist <= 0) return;
+      if (event.touches.length === 2 && this.#pinchStartDist > 0) {
+        event.preventDefault();
 
-      event.preventDefault();
-      const ratio = pinchDistance(event.touches) / this.#pinchStartDist;
-      const next = clampFontSize(this.#pinchStartFont * ratio);
+        const ratio = pinchDistance(event.touches) / this.#pinchStartDist;
+        const next = clampFontSize(this.#pinchStartFont * ratio);
 
-      if (next !== this.#fontSize) {
-        this.setFontSize(next);
-        this.#emit("rex-font-change", { fontSize: next });
+        if (next !== this.#fontSize) {
+          this.setFontSize(next);
+          this.#emit("rex-font-change", { fontSize: next });
+        }
+
+        return;
       }
+
+      if (event.touches.length !== 1) return;
+
+      // The browser may not take this gesture for a scroll of the page, and it decides before the finger has travelled
+      // the little that tells a tap from a swipe: a gesture that it takes is one that it cancels.
+      if (event.cancelable) event.preventDefault();
+
+      this.#pending += this.#pan.move(event.touches[0].clientY, performance.now());
+
+      if (this.#pending !== 0) this.#scheduleScroll();
     };
 
     const onTouchEnd = (event) => {
-      if (event.touches.length < 2) this.#pinchStartDist = 0;
+      if (event.touches.length > 0) {
+        // A pinch that leaves one finger is not a throw: the view starts again from where that finger is.
+        if (event.touches.length === 1) {
+          this.#arrows = this.#arrowKeys();
+          this.#pan.start(event.touches[0].clientY, performance.now());
+        }
+
+        this.#pinchStartDist = 0;
+
+        return;
+      }
+
+      this.#pinchStartDist = 0;
+      this.#pan.end(performance.now());
+
+      // A program on the other screen has no scrollback to throw through: its keys go as the finger moves.
+      if (this.#arrows) this.#pan.stop();
+
+      if (this.#pan.throwing || this.#pending !== 0) this.#scheduleScroll();
+      else this.#releaseSmooth();
+    };
+
+    const onTouchCancel = () => {
+      this.#pinchStartDist = 0;
+      this.#pan.cancel();
+      this.#pending = 0;
+      this.#releaseSmooth();
     };
 
     host.addEventListener("touchstart", onTouchStart, { passive: true });
     host.addEventListener("touchmove", onTouchMove, { passive: false });
     host.addEventListener("touchend", onTouchEnd, { passive: true });
-    host.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    host.addEventListener("touchcancel", onTouchCancel, { passive: true });
 
     this.#stops.push(() => {
       host.removeEventListener("touchstart", onTouchStart);
       host.removeEventListener("touchmove", onTouchMove);
       host.removeEventListener("touchend", onTouchEnd);
-      host.removeEventListener("touchcancel", onTouchEnd);
+      host.removeEventListener("touchcancel", onTouchCancel);
+      this.#stopScroll();
     });
+  }
+
+  /** The height of one line of the view, in pixels: the screen is as tall as the rows that it drew. */
+  #lineHeight() {
+    const screen = this.#host?.querySelector(".xterm-screen");
+    const rows = this.#term?.rows ?? 0;
+    const height = screen?.getBoundingClientRect().height ?? 0;
+
+    return rows > 0 && height > 0 ? height / rows : 16;
+  }
+
+  /**
+   * Whether moving the view is a key of the program rather than a scroll of the scrollback.
+   *
+   * A program on the other screen has no scrollback: xterm turns a wheel there into Up and Down, so a finger does the
+   * same. A program that tracks the mouse hears its wheel itself, and a page that has no mouse leaves that to the wheel.
+   */
+  #arrowKeys() {
+    const term = this.#term;
+
+    if (term === null) return false;
+    if (term.buffer.active.type !== "alternate") return false;
+
+    return term.modes.mouseTrackingMode === "none";
+  }
+
+  /**
+   * The view follows the finger on every frame while it is down. xterm's smooth scroll would trail the finger by its own
+   * delay, so the gesture turns it off: the finger's own motion is the smoothness. The terminal's setting goes back to
+   * what it was when the gesture ends.
+   */
+  #holdSmooth() {
+    if (this.#smooth !== null || this.#term === null) return;
+
+    this.#smooth = this.#term.options.smoothScrollDuration;
+    this.#term.options.smoothScrollDuration = 0;
+  }
+
+  #releaseSmooth() {
+    if (this.#smooth === null) return;
+
+    if (this.#term !== null) this.#term.options.smoothScrollDuration = this.#smooth;
+    this.#smooth = null;
+  }
+
+  /** One scroll of the view a frame, so that a burst of finger samples makes one call and not a lost one. */
+  #scheduleScroll() {
+    if (this.#scrollFrame !== 0) return;
+
+    this.#scrollFrame = requestAnimationFrame((now) => this.#flushScroll(now));
+  }
+
+  #flushScroll(now) {
+    this.#scrollFrame = 0;
+
+    const lines = this.#pending + this.#pan.coast(now);
+
+    this.#pending = 0;
+
+    if (lines !== 0) this.#moveView(lines);
+
+    if (this.#pan.throwing) this.#scheduleScroll();
+    else if (!this.#pan.moving) this.#releaseSmooth();
+  }
+
+  /** Moves the view by whole lines: the scrollback, or the key that a program on the other screen takes for a line. */
+  #moveView(lines) {
+    if (this.#arrows) {
+      const key = `\x1b${this.#term?.modes.applicationCursorKeysMode ? "O" : "["}${lines < 0 ? "A" : "B"}`;
+
+      for (let each = 0; each < Math.abs(lines); each += 1) this.#term?.input(key);
+
+      return;
+    }
+
+    this.#term?.scrollLines(lines);
+  }
+
+  /** Stops the view where it is, without taking the gesture from the finger that is still on it. */
+  #stopThrow() {
+    this.#pan.stop();
+    this.#pending = 0;
+  }
+
+  /** Ends a gesture that is on its way, as a page that goes or a terminal that closes does. */
+  #stopScroll() {
+    this.#pending = 0;
+    this.#pan.cancel();
+
+    if (this.#scrollFrame !== 0) {
+      cancelAnimationFrame(this.#scrollFrame);
+      this.#scrollFrame = 0;
+    }
+
+    this.#releaseSmooth();
   }
 
   #wireObservers(host) {
@@ -752,6 +916,7 @@ export class RexTerminalElement extends BaseElement {
     const mods = hasMods ? { ...this.#armed } : {};
 
     this.disarm();
+    this.#stopThrow();
 
     if (!hasMods && text !== undefined) {
       this.#emit("rex-input", { text });

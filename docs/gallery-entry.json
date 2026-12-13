@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "dcffbd4b4f6127662e8ded597e52867f4b9d321e",
+        "commit": "3b9a54715fdd337606d1c3848cd9b778358317e6",
         "path": "extensions"
     },
     "files": [
@@ -39,8 +39,8 @@
         },
         {
             "name": "rex/rex-terminal.js",
-            "sha256": "5098c9278fa05fa449b593708d4c0e8cca8b6a47e503699fe5614a72a7763043",
-            "size": 23554
+            "sha256": "940912ed27c9872c70231bcce056c0f523f5a3163cabc8c87ebf00a3ca2e01b0",
+            "size": 29177
         },
         {
             "name": "rex/terminal.js",
