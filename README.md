@@ -64,6 +64,10 @@ The bar also has a **New pane** button, which splits the window to the right of 
 When the window has more than one pane, a strip below the bar shows one button for each pane, so that a person can tell what runs in each pane and show another one.
 The pane that a fresh open returns to stays the one that it was, until a person taps another pane in the strip: Rex focus does not move it.
 
+A pane belongs to a window, so a pane that goes does not take the panel with it while the window holds another one.
+Leave a pane, or close it, and the terminal shows another pane of the same window: the first one that Rex lists.
+The panel goes only when the window has no pane left, since Rex closes the window with its last pane.
+
 ## Choosing another machine or window
 
 There are two ways to the picker, and either one is two taps:
@@ -153,7 +157,7 @@ A finger that leaves quickly throws the view on, and it coasts to a stop.
 Typing brings it back to the prompt, since the line that a person types must be the line that they can see.
 A program on the other screen, such as `less` or `vim`, has no scrollback to move, so a finger there sends Up and Down, as a wheel does.
 
-A shell that a person leaves says nothing: its panel just goes, whatever the status of the last command was.
+A shell that a person leaves says nothing, whatever the status of the last command was: the terminal shows another pane of the window, or its panel goes when that was the window's last pane.
 A shell that a signal stopped keeps the panel with what happened and a **New shell** button.
 
 ## When the last tab closes

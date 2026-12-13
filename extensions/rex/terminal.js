@@ -289,7 +289,7 @@ export class TerminalView {
   #pocket;
   #container;
   #onState;
-  #onClose;
+  #onEnded;
   #target;
   #forgetTarget;
   #state = {};
@@ -324,12 +324,12 @@ export class TerminalView {
 
   constructor(
     pocket,
-    { container, onState, onClose, onActivate, onSoftKey, onHardKey, target, forgetTarget },
+    { container, onState, onEnded, onActivate, onSoftKey, onHardKey, target, forgetTarget },
   ) {
     this.#pocket = pocket;
     this.#container = container;
     this.#onState = onState;
-    this.#onClose = onClose;
+    this.#onEnded = onEnded ?? null;
     this.#onActivate = onActivate ?? null;
     this.#onSoftKey = onSoftKey ?? null;
     this.#onHardKey = onHardKey ?? null;
@@ -342,6 +342,16 @@ export class TerminalView {
 
   get font() {
     return this.#font;
+  }
+
+  /** The pane that this view shows, which a page reads to tell whether a close took the shell that it shows. */
+  get pane() {
+    return typeof this.#state.pane === "string" ? this.#state.pane : "";
+  }
+
+  /** Whether the page has let this view go: a view that is gone has nothing to show and nothing to say. */
+  get destroyed() {
+    return this.#destroyed;
   }
 
   #publish(patch) {
@@ -739,9 +749,12 @@ export class TerminalView {
   }
 
   /**
-   * Closes the panel when the shell that it showed ended by itself, unless the page has moved to another shell in the
-   * meantime, or a person asked for that end: a shell that a person closed in the picker ends too, and the page opens
-   * what is left instead.
+   * Says that the shell that it showed ended by itself, unless the page has moved to another shell in the meantime, or
+   * a person asked for that end: a shell that a person closed in the picker ends too, and the page opens what is left
+   * instead.
+   *
+   * A pane is one of a window's, so it is the window that says whether anything is left: the page is told what the
+   * window holds now, and shows another pane of it rather than closing the panel that holds them all.
    */
   #closeSoon(id) {
     clearTimeout(this.#closeTimer);
@@ -751,8 +764,55 @@ export class TerminalView {
 
       if (this.#destroyed || this.#switching || this.#held === id || this.#id !== id) return;
 
-      this.#onClose?.();
+      void this.#settle(id);
     }, 250);
+  }
+
+  async #settle(id) {
+    const found = await this.#windowPanes();
+
+    if (this.#destroyed || this.#id !== id) return;
+
+    this.#onEnded?.(found);
+  }
+
+  /**
+   * The panes that the window of this shell holds now, or `null` when the module no longer watches the terminal: a
+   * terminal that a person ended is not one that can say what is left of its window.
+   */
+  async #windowPanes() {
+    if (this.#id === null) return null;
+
+    try {
+      const answer = await this.#pocket.api(`terminals/${this.#id}/panes`);
+
+      return {
+        windowLabel: answer.windowLabel ?? "",
+        panes: Array.isArray(answer.panes) ? answer.panes : [],
+        layout: answer.layout ?? null,
+        zoomed: answer.zoomed ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The panes that the window holds now, published for the page that draws them.
+   *
+   * A pane that another program closed is one that this view was told nothing about: the page reads the window again,
+   * so that a leaf of a pane that is gone does not stay in the drawing of it.
+   */
+  async refreshPanes() {
+    if (this.#id === null || this.#opening || this.#destroyed) return null;
+
+    const found = await this.#windowPanes();
+
+    if (found === null || this.#destroyed) return null;
+
+    this.#publish(found);
+
+    return found;
   }
 
   async #refresh(fresh = false) {
@@ -823,8 +883,10 @@ export class TerminalView {
   }
 
   async switchPane(block) {
-    if (!block || block === this.#state.pane || this.#opening || this.#destroyed) return;
+    if (!block || this.#destroyed) return;
 
+    // The pick is written before an open that is in flight reads it, so that the open that comes after it shows the
+    // pane that was asked for.
     if (this.#hostKey !== null && this.#sessionId !== null) {
       globalThis.localStorage?.setItem(
         targetKeyOf(this.#pocket),
@@ -832,11 +894,25 @@ export class TerminalView {
       );
     }
 
+    if (this.#opening) {
+      this.#again = true;
+
+      return;
+    }
+
+    if (block === this.#state.pane) return;
+
     await this.open(false);
   }
 
+  /**
+   * Closes a pane of the window and says what the window holds now, or `null` when the pane did not close.
+   *
+   * A pane is one of a window's, and closing one is not closing the window: the page decides what to show next from
+   * what is left, and closes the panel only when nothing is.
+   */
   async closePane(block) {
-    if (!block || this.#id === null || this.#opening || this.#destroyed) return;
+    if (!block || this.#id === null || this.#opening || this.#destroyed) return null;
 
     try {
       const answer = await this.#pocket.api(
@@ -847,31 +923,23 @@ export class TerminalView {
         },
       );
 
-      if (this.#destroyed) return;
+      if (this.#destroyed) return null;
 
-      const remaining = Array.isArray(answer.panes) ? answer.panes : [];
+      const found = {
+        panes: Array.isArray(answer.panes) ? answer.panes : [],
+        layout: answer.layout ?? null,
+        zoomed: answer.zoomed ?? null,
+      };
 
-      if (block === this.#state.pane) {
-        const next = remaining[0];
+      // The pane that this view showed may be the one that closed, and a view that still says that it shows it would
+      // answer for a shell that is gone.
+      this.#publish(found);
 
-        if (next && this.#hostKey !== null && this.#sessionId !== null) {
-          globalThis.localStorage?.setItem(
-            targetKeyOf(this.#pocket),
-            JSON.stringify({ host: this.#hostKey, session: this.#sessionId, block: next.block }),
-          );
-          await this.open(false);
-        } else {
-          this.#onClose?.();
-        }
-      } else {
-        this.#publish({
-          panes: remaining,
-          layout: answer.layout ?? null,
-          zoomed: answer.zoomed ?? null,
-        });
-      }
+      return found;
     } catch (error) {
       if (!this.#destroyed) this.#publish({ error: error.message });
+
+      return null;
     }
   }
 
@@ -883,6 +951,11 @@ export class TerminalView {
     this.#held = this.#id;
     clearTimeout(this.#closeTimer);
     this.#closeTimer = null;
+  }
+
+  /** Says that the end that a view was told to hold is over: the next end of the shell shown is read again. */
+  release() {
+    this.#held = null;
   }
 
   /** Re-opens on whatever target is now stored in localStorage (used by the in-place quick switcher). */
