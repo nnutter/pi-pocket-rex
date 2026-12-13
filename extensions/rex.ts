@@ -978,20 +978,23 @@ export default function createRex(host: Host | null, web: Web) {
       return named;
     }
 
-    const running = await client
+    const folder = shortPath(await folderAt(client, sessionId, blockId));
+
+    shellTitles.set(blockId, { title: folder, at: Date.now() });
+
+    return folder;
+  }
+
+  /** The folder that the program in a shell runs in, by Rex, or "" when Rex cannot say. */
+  async function folderAt(client: RexClient, sessionId: string, blockId: string): Promise<string> {
+    return await client
       .call<{ foreground?: { cwd?: string } }>(`${TERMINAL_CREATOR}.process`, {
         session_id: sessionId,
         block_id: blockId,
         args: {},
       })
-      .then((answer) => answer.foreground?.cwd ?? "")
+      .then((answer) => (answer.foreground?.cwd ?? "").trim())
       .catch(() => "");
-
-    const folder = shortPath(running);
-
-    shellTitles.set(blockId, { title: folder, at: Date.now() });
-
-    return folder;
   }
 
   /**
