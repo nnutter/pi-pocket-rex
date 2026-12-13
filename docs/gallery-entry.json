@@ -18,44 +18,44 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "0ff9c985271e9935e7466ceec5e1f4086908aad0",
+        "commit": "38ff3b45ac79dc75b4d581d78d533f0d7e865844",
         "path": "extensions"
     },
     "files": [
         {
             "name": "rex.ts",
-            "sha256": "949953e9036105b6a43bef9f8f78fd56337f9b8c101bc582729c6081eeb332ad",
-            "size": 126527
+            "sha256": "fc934f49f4851b46dbbe0534ccf59a6551694a74564ca08adde092e8408572d8",
+            "size": 126194
         },
         {
             "name": "_rex-client.ts",
-            "sha256": "af3ce884e20bb7311c26d8816915484379da14cfa05bb69a482f21dd6f635a17",
-            "size": 29581
+            "sha256": "29ceff10e56694c3257e1bcdc0600194a557bd09a5b90fa81eb9d76b72c95d8f",
+            "size": 27715
         },
         {
             "name": "rex/index.js",
-            "sha256": "bf6fc301ad653875bfd837fc114ebe08a9bd0cdb9c709b1a2c3dfcb6302160d8",
-            "size": 44988
+            "sha256": "b40f425cace0d6d201714f919a7075faf2d8e1fc7ee4073ed9b3a70f2ae2fdf3",
+            "size": 48403
         },
         {
             "name": "rex/rex-terminal.js",
-            "sha256": "0697a72ad3a6fba13ba087fcd767e7c5d25427fc3006a08abae265bd7fce1edb",
-            "size": 19817
+            "sha256": "940912ed27c9872c70231bcce056c0f523f5a3163cabc8c87ebf00a3ca2e01b0",
+            "size": 29177
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "06b2128959b37c81a6c90a6404af1e8984777a4403368cb2c8db0b9bf838e27e",
-            "size": 23099
+            "sha256": "0e6c69e42bffac8ef713f5bcce7e35c812d31f62e07be8f1eab4bc9040b795e9",
+            "size": 27689
         },
         {
             "name": "rex/picker.js",
-            "sha256": "866edd51c43f4b24e0903b53f0d5a3e58552a55464e0ee0bdf63ea94c5683040",
-            "size": 42035
+            "sha256": "1005d86cb501ce97087abb50e9c5501820b742083d51f924fbecdb315d6b26b9",
+            "size": 40110
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "1aa8d2b8576c25b80baf3f2071238ffe63437fa23fd4e0b65bcf3d8c369a6f9c",
-            "size": 31174
+            "sha256": "fe57614481019532c1fd7e86eb772ac01cfb36c9ce3b1623937b65e6ab7d8e20",
+            "size": 32683
         },
         {
             "name": "rex/xterm.js",

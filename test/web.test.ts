@@ -10,28 +10,28 @@ const folder = join(import.meta.dir, "..", "extensions", "rex");
 const files = readdirSync(folder).filter((file) => file.endsWith(".js"));
 
 describe("the browser module", () => {
-    test("has files to check", () => {
-        expect(files.length).toBeGreaterThan(0);
+  test("has files to check", () => {
+    expect(files.length).toBeGreaterThan(0);
+  });
+
+  for (const file of files) {
+    test(`${file} parses as plain JavaScript`, () => {
+      const parsed = Bun.spawnSync(["node", "--check", join(folder, file)]);
+
+      expect(parsed.stderr.toString()).toBe("");
+      expect(parsed.exitCode).toBe(0);
     });
 
-    for (const file of files) {
-        test(`${file} parses as plain JavaScript`, () => {
-            const parsed = Bun.spawnSync(["node", "--check", join(folder, file)]);
+    if (file.startsWith("xterm")) continue;
 
-            expect(parsed.stderr.toString()).toBe("");
-            expect(parsed.exitCode).toBe(0);
-        });
+    test(`${file} has nothing that only TypeScript reads`, () => {
+      const source = readFileSync(join(folder, file), "utf8");
 
-        if (file.startsWith("xterm")) continue;
-
-        test(`${file} has nothing that only TypeScript reads`, () => {
-            const source = readFileSync(join(folder, file), "utf8");
-
-            // A return type on a method, a parameter property, a type import: all of them are syntax errors in a browser.
-            expect(source).not.toMatch(/\)\s*:\s*(void|string|number|boolean|Promise)\b/);
-            expect(source).not.toMatch(/\breadonly\s+#/);
-            expect(source).not.toMatch(/^\s*(interface|type|enum)\s+\w+/m);
-            expect(source).not.toMatch(/\bimport\s+type\b/);
-        });
-    }
+      // A return type on a method, a parameter property, a type import: all of them are syntax errors in a browser.
+      expect(source).not.toMatch(/\)\s*:\s*(void|string|number|boolean|Promise)\b/);
+      expect(source).not.toMatch(/\breadonly\s+#/);
+      expect(source).not.toMatch(/^\s*(interface|type|enum)\s+\w+/m);
+      expect(source).not.toMatch(/\bimport\s+type\b/);
+    });
+  }
 });

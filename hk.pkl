@@ -1,0 +1,23 @@
+/// The hooks of this repository, built from the templates of nnutter/hk-config.
+///
+/// Both package paths name one hk-config version, and that version targets the `hk` pin in mise.toml: the steps of
+/// another hk release are other Pkl types, and a config that mixed them would not type-check. The revision is the
+/// newest one released for that hk version.
+amends
+  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Config.pkl"
+
+import
+  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Hooks.pkl"
+  as Hooks
+
+/// What no step may rewrite.
+///
+/// The browser's own files include a bundle that `scripts/vendor-xterm.ts` copies from the package: a formatter would
+/// rewrite what the next vendoring run puts back, and the gallery installs those bytes as they are. The gallery entry
+/// is written by `scripts/gallery-entry.ts`, in the form that the gallery reads. Mise records a digest for the sidecars
+/// of its lock, so formatting them breaks a locked install.
+exclude = List("extensions/rex/xterm*.js", "docs/gallery-entry.json", ".mise/locks")
+
+/// The languages of this repository: TypeScript that a `tsconfig.json` covers, and the JSON, TOML, and YAML around it.
+/// Markdown, the browser modules, and the lock files come from the hooks' own defaults.
+hooks = Hooks.all(List("ts-backend", "json", "toml", "yaml"))

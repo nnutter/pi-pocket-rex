@@ -20,34 +20,34 @@ const dryRun = process.argv.includes("--dry-run");
 
 /** The files that the browser module serves, in the order that they load. */
 const browserModule = [
-    "index.js",
-    "rex-terminal.js",
-    "terminal.js",
-    "picker.js",
-    "terminal.css",
-    "xterm.js",
-    "xterm-fit.js",
-    "xterm-web-links.js",
-    "xterm-webgl.js",
-    "xterm.css",
+  "index.js",
+  "rex-terminal.js",
+  "terminal.js",
+  "picker.js",
+  "terminal.css",
+  "xterm.js",
+  "xterm-fit.js",
+  "xterm-web-links.js",
+  "xterm-webgl.js",
+  "xterm.css",
 ];
 
 function say(what: string, where: string): void {
-    console.log(`${dryRun ? "would write" : "wrote"} ${what} → ${where}`);
+  console.log(`${dryRun ? "would write" : "wrote"} ${what} → ${where}`);
 }
 
 function copy(from: string, to: string): void {
-    if (dryRun) {
-        say(from.slice(root.length + 1), to);
-        return;
-    }
+  if (dryRun) {
+    say(from.slice(root.length + 1), to);
+    return;
+  }
 
-    mkdirSync(join(to, ".."), { recursive: true });
-    copyFileSync(from, to);
+  mkdirSync(join(to, ".."), { recursive: true });
+  copyFileSync(from, to);
 }
 
 for (const file of browserModule) {
-    copy(join(root, "extensions", "rex", file), join(web, file));
+  copy(join(root, "extensions", "rex", file), join(web, file));
 }
 
 copy(join(root, "extensions", "rex.ts"), join(dropins, "rex.ts"));
@@ -56,10 +56,14 @@ copy(join(root, "extensions", "rex.ts"), join(dropins, "rex.ts"));
 // on its own, because a file that starts with `_` is a helper rather than a module.
 copy(join(root, "extensions", "_rex-client.ts"), join(dropins, "_rex-client.ts"));
 
-const strays = existsSync(web) ? readdirSync(web).filter((file) => !browserModule.includes(file)) : [];
+const strays = existsSync(web)
+  ? readdirSync(web).filter((file) => !browserModule.includes(file))
+  : [];
 
 if (strays.length > 0) {
-    console.log(`\nNot removed, and not served unless it is one of ${browserModule.join(", ")}: ${strays.join(", ")}`);
+  console.log(
+    `\nNot removed, and not served unless it is one of ${browserModule.join(", ")}: ${strays.join(", ")}`,
+  );
 }
 
 console.log(`\nTurn it on in Menu → Extensions → Rex.`);

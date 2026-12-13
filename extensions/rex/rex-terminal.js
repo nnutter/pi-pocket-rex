@@ -12,20 +12,20 @@ import { WebLinksAddon } from "./xterm-web-links.js";
 import { WebglAddon } from "./xterm-webgl.js";
 
 const FONT_FAMILY = [
-    '"Pocket Mono"',
-    '"Pocket Nerd Symbols"',
-    '"JetBrainsMono Nerd Font Mono"',
-    '"JetBrainsMono Nerd Font"',
-    '"JetBrainsMono NF"',
-    '"JetBrains Mono"',
-    '"Symbols Nerd Font Mono"',
-    'ui-monospace',
-    'SFMono-Regular',
-    '"SF Mono"',
-    'Menlo',
-    'Consolas',
-    '"Liberation Mono"',
-    'monospace',
+  '"Pocket Mono"',
+  '"Pocket Nerd Symbols"',
+  '"JetBrainsMono Nerd Font Mono"',
+  '"JetBrainsMono Nerd Font"',
+  '"JetBrainsMono NF"',
+  '"JetBrains Mono"',
+  '"Symbols Nerd Font Mono"',
+  "ui-monospace",
+  "SFMono-Regular",
+  '"SF Mono"',
+  "Menlo",
+  "Consolas",
+  '"Liberation Mono"',
+  "monospace",
 ].join(", ");
 
 const MIN_FONT = 9;
@@ -33,7 +33,7 @@ const MAX_FONT = 28;
 const DEFAULT_FONT = 13;
 
 const APPLE = /Mac|iPhone|iPad/.test(
-    `${globalThis.navigator?.platform ?? ""} ${globalThis.navigator?.userAgent ?? ""}`,
+  `${globalThis.navigator?.platform ?? ""} ${globalThis.navigator?.userAgent ?? ""}`,
 );
 
 /**
@@ -42,572 +42,924 @@ const APPLE = /Mac|iPhone|iPad/.test(
  * xterm's replies would inject duplicate `^[[21;1R` / `^[[?1;2c` garbage at the shell prompt.
  */
 const TERMINAL_REPLY_RE =
-    /^(?:\x1b\[[?>=]?[\d;]*[cnR]|\x1b\[\??\d+;\d+\$y|\x1bP>\|[^\x1b]*\x1b\\|\x1b\]1[012];rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))+$/;
+  // oxlint-disable-next-line no-control-regex -- the replies that a terminal gives are escape sequences.
+  /^(?:\x1b\[[?>=]?[\d;]*[cnR]|\x1b\[\??\d+;\d+\$y|\x1bP>\|[^\x1b]*\x1b\\|\x1b\]1[012];rgb:[0-9a-fA-F/]+(?:\x07|\x1b\\))+$/;
 
 export function isTerminalReply(data) {
-    return typeof data === "string" && data.length > 0 && TERMINAL_REPLY_RE.test(data);
+  return typeof data === "string" && data.length > 0 && TERMINAL_REPLY_RE.test(data);
 }
 
 /** Decodes a base64 string into a Uint8Array suitable for `xterm.write()`. */
 export function decodeBase64Bytes(base64) {
-    if (!base64) return new Uint8Array(0);
+  if (!base64) return new Uint8Array(0);
 
-    const binary = atob(base64);
-    const out = new Uint8Array(binary.length);
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
 
-    for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
 
-    return out;
+  return out;
 }
 
 /** Resolves a CSS custom property or fallback into an opaque/valid color string for xterm.js. */
 function cssColor(style, name, fallback) {
-    const value = style.getPropertyValue(name).trim();
+  const value = style.getPropertyValue(name).trim();
 
-    return value !== "" ? value : fallback;
+  return value !== "" ? value : fallback;
 }
 
 /** Reads Pi Pocket's active CSS theme tokens and builds an xterm.js ITheme object. */
 export function readThemeFrom(element) {
-    const style = getComputedStyle(element ?? document.documentElement);
-    const bg = cssColor(style, "--bg", "#141416");
-    const fg = cssColor(style, "--text", "#ececef");
-    const accent = cssColor(style, "--accent", "#5ea3ff");
-    const muted = cssColor(style, "--muted", "#8e8e98");
-    const warn = cssColor(style, "--warn", "#f5a524");
-    const danger = cssColor(style, "--danger", "#f35d6a");
-    const ok = cssColor(style, "--ok", "#3dd68c");
+  const style = getComputedStyle(element ?? document.documentElement);
+  const bg = cssColor(style, "--bg", "#141416");
+  const fg = cssColor(style, "--text", "#ececef");
+  const accent = cssColor(style, "--accent", "#5ea3ff");
+  const muted = cssColor(style, "--muted", "#8e8e98");
+  const warn = cssColor(style, "--warn", "#f5a524");
+  const danger = cssColor(style, "--danger", "#f35d6a");
+  const ok = cssColor(style, "--ok", "#3dd68c");
 
-    return {
-        background: bg,
-        foreground: fg,
-        cursor: accent,
-        cursorAccent: bg,
-        selectionBackground: "rgba(120, 170, 255, 0.30)",
-        black: "#1b1d22",
-        red: danger,
-        green: ok,
-        yellow: warn,
-        blue: accent,
-        magenta: "#c678dd",
-        cyan: "#56b6c2",
-        white: "#d7dae0",
-        brightBlack: muted,
-        brightRed: "#ff7b86",
-        brightGreen: "#6be5a6",
-        brightYellow: "#ffd166",
-        brightBlue: "#82b8ff",
-        brightMagenta: "#d89cf0",
-        brightCyan: "#7fd4de",
-        brightWhite: "#ffffff",
-    };
+  return {
+    background: bg,
+    foreground: fg,
+    cursor: accent,
+    cursorAccent: bg,
+    selectionBackground: "rgba(120, 170, 255, 0.30)",
+    black: "#1b1d22",
+    red: danger,
+    green: ok,
+    yellow: warn,
+    blue: accent,
+    magenta: "#c678dd",
+    cyan: "#56b6c2",
+    white: "#d7dae0",
+    brightBlack: muted,
+    brightRed: "#ff7b86",
+    brightGreen: "#6be5a6",
+    brightYellow: "#ffd166",
+    brightBlue: "#82b8ff",
+    brightMagenta: "#d89cf0",
+    brightCyan: "#7fd4de",
+    brightWhite: "#ffffff",
+  };
 }
 
 /** Distance between two touch points in pixels. */
 function pinchDistance(touches) {
-    const dx = touches[0].clientX - touches[1].clientX;
-    const dy = touches[0].clientY - touches[1].clientY;
+  const dx = touches[0].clientX - touches[1].clientX;
+  const dy = touches[0].clientY - touches[1].clientY;
 
-    return Math.hypot(dx, dy);
+  return Math.hypot(dx, dy);
 }
 
 /** Clamps a font size to a readable mobile/desktop range. */
 export function clampFontSize(size) {
-    return Math.max(MIN_FONT, Math.min(MAX_FONT, Math.round(size)));
+  return Math.max(MIN_FONT, Math.min(MAX_FONT, Math.round(size)));
+}
+
+/** How far a finger travels, in pixels, before it is a drag and not a tap. */
+const DRAG_SLOP = 8;
+
+/** The samples of a finger that a throw is measured from: the last tenth of a second of them. */
+const THROW_WINDOW_MS = 100;
+
+/** How fast a throw may be, in pixels a millisecond, and how slow it is when the view stops on its own. */
+const THROW_FASTEST = 4;
+const THROW_SLOWEST = 0.03;
+
+/** How long a throw takes to lose most of its speed: its distance is its speed times this. */
+const THROW_MS = 325;
+
+/**
+ * The lines of the view that a finger on the screen pans, and the lines of a throw that go on after it leaves.
+ *
+ * A finger moves in pixels and a view moves in whole lines, so a pan keeps the part of a line that is left over for the
+ * next move, and the samples of the last tenth of a second of the finger, which are the speed of a throw. A positive
+ * line count is a view that goes toward the newest line, the way `scrollLines` reads it.
+ */
+export class TouchPan {
+  #line = 16;
+  #from = 0;
+  #start = 0;
+  #moving = false;
+  #pixels = 0;
+  #samples = [];
+  #speed = 0;
+  #at = 0;
+
+  /** The height of one line of the view, in pixels, which another font or a keyboard changes. */
+  set line(px) {
+    if (Number.isFinite(px) && px > 0) this.#line = px;
+  }
+
+  get line() {
+    return this.#line;
+  }
+
+  /** Whether the finger has travelled enough to be a drag. */
+  get moving() {
+    return this.#moving;
+  }
+
+  /** Whether the view is still going after a throw. */
+  get throwing() {
+    return this.#speed !== 0;
+  }
+
+  /** A finger comes down: it takes the view from a throw of the one before, and travels from where it is. */
+  start(y, at) {
+    this.#speed = 0;
+    this.#from = y;
+    this.#start = y;
+    this.#moving = false;
+    this.#samples = [{ at, y }];
+  }
+
+  /** The finger travels: the lines that its distance comes to, and 0 until it has travelled enough to be a drag. */
+  move(y, at) {
+    const travel = y - this.#from;
+
+    this.#from = y;
+    this.#samples.push({ at, y });
+
+    if (this.#samples.length > 8) this.#samples.shift();
+
+    if (!this.#moving) {
+      if (Math.abs(y - this.#start) < DRAG_SLOP) return 0;
+      this.#moving = true;
+    }
+
+    // A finger that goes down the screen uncovers what is above the prompt, which is a view that scrolls up.
+    return this.#lines(-travel);
+  }
+
+  /** The finger leaves: the view goes on at the speed that it left at, unless it had stopped. */
+  end(at) {
+    const samples = this.#samples;
+
+    this.#samples = [];
+
+    if (!this.#moving) return;
+    this.#moving = false;
+
+    const last = samples.at(-1);
+
+    if (last === undefined) return;
+
+    const first = samples.find((each) => last.at - each.at <= THROW_WINDOW_MS) ?? last;
+    const took = last.at - first.at;
+
+    if (took <= 0) return;
+
+    const speed = (last.y - first.y) / took;
+
+    if (Math.abs(speed) < THROW_SLOWEST) return;
+
+    // The throw goes the way the finger went, and the view goes the other way: a finger that goes up scrolls down.
+    this.#speed = Math.max(-THROW_FASTEST, Math.min(THROW_FASTEST, speed));
+    this.#at = at;
+  }
+
+  /** What a throw has left for the view on this frame: its lines, and 0 when the frame has not made a whole one. */
+  coast(now) {
+    if (this.#speed === 0) return 0;
+
+    // A frame that took long is a frame that the view moves for, and no more: a throw must not jump.
+    const took = Math.min(Math.max(now - this.#at, 0), 32);
+
+    this.#at = now;
+
+    const lines = this.#lines(-this.#speed * took);
+
+    this.#speed *= Math.exp(-took / THROW_MS);
+    if (Math.abs(this.#speed) < THROW_SLOWEST) this.#speed = 0;
+
+    return lines;
+  }
+
+  /** Stops a view that is going, and keeps the part of a line that is left for the next gesture. */
+  stop() {
+    this.#speed = 0;
+  }
+
+  /** Ends the gesture where the finger is, with nothing left to coast: a second finger makes it a pinch. */
+  cancel() {
+    this.#speed = 0;
+    this.#moving = false;
+    this.#samples = [];
+  }
+
+  /** The whole lines of a distance in pixels, and the part of a line kept for the next distance. */
+  #lines(pixels) {
+    this.#pixels += pixels;
+
+    const lines = Math.trunc(this.#pixels / this.#line);
+
+    if (lines === 0) return 0;
+
+    this.#pixels -= lines * this.#line;
+
+    return lines;
+  }
 }
 
 const BaseElement = globalThis.HTMLElement ?? class {};
 
 export class RexTerminalElement extends BaseElement {
-    #term = null;
-    #fit = null;
-    #webgl = null;
-    #host = null;
-    #resizeObserver = null;
-    #themeObserver = null;
-    #resizeTimer = null;
-    #bellTimer = null;
-    #fontSize = DEFAULT_FONT;
-    #cols = 80;
-    #rows = 24;
-    #armed = { ctrl: false, alt: false, shift: false };
-    #pinchStartDist = 0;
-    #pinchStartFont = DEFAULT_FONT;
-    #mounted = false;
-    #stops = [];
+  #term = null;
+  #fit = null;
+  #webgl = null;
+  #host = null;
+  #resizeObserver = null;
+  #themeObserver = null;
+  #resizeTimer = null;
+  #bellTimer = null;
+  #fontSize = DEFAULT_FONT;
+  #cols = 80;
+  #rows = 24;
+  #armed = { ctrl: false, alt: false, shift: false };
+  #pressed = false;
+  #pinchStartDist = 0;
+  #pinchStartFont = DEFAULT_FONT;
+  #pan = new TouchPan();
+  #pending = 0;
+  #scrollFrame = 0;
+  #smooth = null;
+  #arrows = false;
+  #mounted = false;
+  #stops = [];
 
-    get fontSize() {
-        return this.#fontSize;
-    }
+  get fontSize() {
+    return this.#fontSize;
+  }
 
-    set fontSize(value) {
-        this.setFontSize(value);
-    }
+  set fontSize(value) {
+    this.setFontSize(value);
+  }
 
-    get cols() {
-        return this.#cols;
-    }
+  get cols() {
+    return this.#cols;
+  }
 
-    get rows() {
-        return this.#rows;
-    }
+  get rows() {
+    return this.#rows;
+  }
 
-    get terminal() {
-        return this.#term;
-    }
+  get terminal() {
+    return this.#term;
+  }
 
-    get armed() {
-        return { ...this.#armed };
-    }
+  get armed() {
+    return { ...this.#armed };
+  }
 
-    connectedCallback() {
-        if (this.#mounted) return;
-        this.#mounted = true;
+  connectedCallback() {
+    if (this.#mounted) return;
+    this.#mounted = true;
 
-        this.classList.add("rex-term-host");
+    this.classList.add("rex-term-host");
 
-        const host = document.createElement("div");
-        host.className = "rex-term-inner";
-        this.append(host);
-        this.#host = host;
+    const host = document.createElement("div");
+    host.className = "rex-term-inner";
+    // A finger on the screen is the terminal's: the page may not take its gesture for a scroll of its own.
+    host.style.touchAction = "none";
+    this.append(host);
+    this.#host = host;
 
-        const term = new Terminal({
-            allowProposedApi: true,
-            cursorBlink: true,
-            cursorStyle: "block",
-            fontFamily: FONT_FAMILY,
-            fontSize: this.#fontSize,
-            lineHeight: 1.25,
-            scrollback: 5000,
-            smoothScrollDuration: 90,
-            macOptionIsMeta: true,
-            macOptionClickForcesSelection: true,
-            rightClickSelectsWord: true,
-            theme: readThemeFrom(this),
-        });
+    const term = new Terminal({
+      allowProposedApi: true,
+      cursorBlink: true,
+      cursorStyle: "block",
+      fontFamily: FONT_FAMILY,
+      fontSize: this.#fontSize,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      smoothScrollDuration: 90,
+      macOptionIsMeta: true,
+      macOptionClickForcesSelection: true,
+      rightClickSelectsWord: true,
+      theme: readThemeFrom(this),
+    });
 
-        const fit = new FitAddon();
-        const links = new WebLinksAddon((_event, uri) => {
-            window.open(uri, "_blank", "noopener,noreferrer");
-        });
+    const fit = new FitAddon();
+    const links = new WebLinksAddon((_event, uri) => {
+      window.open(uri, "_blank", "noopener,noreferrer");
+    });
 
-        term.loadAddon(fit);
-        term.loadAddon(links);
-        term.open(host);
+    term.loadAddon(fit);
+    term.loadAddon(links);
+    term.open(host);
 
-        this.#term = term;
-        this.#fit = fit;
+    this.#term = term;
+    this.#fit = fit;
 
-        this.#enableWebgl();
-        this.#wireEvents(term, host);
-        this.#wirePinchZoom(host);
-        this.#wireObservers(host);
+    this.#enableWebgl();
+    this.#wireEvents(term, host);
+    this.#wireTouches(host);
+    this.#wireObservers(host);
 
-        requestAnimationFrame(() => this.fit(false));
-    }
+    requestAnimationFrame(() => this.fit(false));
+  }
 
-    disconnectedCallback() {
-        this.#mounted = false;
-        clearTimeout(this.#resizeTimer);
-        clearTimeout(this.#bellTimer);
-        this.#resizeObserver?.disconnect();
-        this.#themeObserver?.disconnect();
+  disconnectedCallback() {
+    this.#mounted = false;
+    clearTimeout(this.#resizeTimer);
+    clearTimeout(this.#bellTimer);
+    this.#resizeObserver?.disconnect();
+    this.#themeObserver?.disconnect();
 
-        for (const stop of this.#stops.splice(0)) stop();
+    for (const stop of this.#stops.splice(0)) stop();
 
+    try {
+      this.#webgl?.dispose();
+    } catch {}
+    this.#webgl = null;
+
+    try {
+      this.#term?.dispose();
+    } catch {}
+    this.#term = null;
+    this.#fit = null;
+
+    this.#host?.remove();
+    this.#host = null;
+  }
+
+  #enableWebgl() {
+    if (this.#term === null) return;
+
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => {
         try {
-            this.#webgl?.dispose();
+          webgl.dispose();
         } catch {}
-        this.#webgl = null;
-
-        try {
-            this.#term?.dispose();
-        } catch {}
-        this.#term = null;
-        this.#fit = null;
-
-        this.#host?.remove();
-        this.#host = null;
+        if (this.#webgl === webgl) this.#webgl = null;
+      });
+      this.#term.loadAddon(webgl);
+      this.#webgl = webgl;
+    } catch {
+      // Fall back silently to xterm's built-in DOM renderer when WebGL2 is unavailable.
+      this.#webgl = null;
     }
+  }
 
-    #enableWebgl() {
-        if (this.#term === null) return;
+  #emit(name, detail = {}) {
+    this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
+  }
 
-        try {
-            const webgl = new WebglAddon();
-            webgl.onContextLoss(() => {
-                try {
-                    webgl.dispose();
-                } catch {}
-                if (this.#webgl === webgl) this.#webgl = null;
-            });
-            this.#term.loadAddon(webgl);
-            this.#webgl = webgl;
-        } catch {
-            // Fall back silently to xterm's built-in DOM renderer when WebGL2 is unavailable.
-            this.#webgl = null;
-        }
-    }
+  #wireEvents(term, host) {
+    // Intercept OS shortcuts on Apple keyboards (Cmd+B, Cmd+K, Cmd+C, Cmd+V) so Pi Pocket and the
+    // browser keep them, while Control always goes to the shell.
+    term.attachCustomKeyEventHandler((event) => {
+      /*
+       * A press that names its own key is a keyboard under a person's hands. A keyboard on the screen does not
+       * name its keys: Android announces each one as an unnamed press (keyCode 229), and some send only the text,
+       * with no press at all. Only the first kind says that the shell's own row of keys is not wanted.
+       */
+      if (event.type === "keydown" && event.key !== "Unidentified" && event.keyCode !== 229) {
+        this.#pressed = true;
+        this.#stopThrow();
+        this.#emit("rex-hard-key", {});
+      }
 
-    #emit(name, detail = {}) {
-        this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true }));
-    }
+      if (APPLE && event.metaKey) return false;
 
-    #wireEvents(term, host) {
-        // Intercept OS shortcuts on Apple keyboards (Cmd+B, Cmd+K, Cmd+C, Cmd+V) so Pi Pocket and the
-        // browser keep them, while Control always goes to the shell.
-        term.attachCustomKeyEventHandler((event) => {
-            if (APPLE && event.metaKey) return false;
+      // Ctrl+Backquote toggles the terminal panel in Pi Pocket.
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.code === "Backquote"
+      ) {
+        return false;
+      }
 
-            // Ctrl+Backquote toggles the terminal panel in Pi Pocket.
-            if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.code === "Backquote") {
-                return false;
-            }
+      // Ctrl+V lets the browser trigger a paste event.
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyV") {
+        return false;
+      }
 
-            // Ctrl+V lets the browser trigger a paste event.
-            if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyV") {
-                return false;
-            }
-
-            // Armed mobile modifiers apply to the next keystroke from a soft or hardware keyboard.
-            if (event.type === "keydown" && this.#hasArmed() && !event.isComposing && event.key !== "Unidentified") {
-                if (event.key === "Control" || event.key === "Alt" || event.key === "Shift" || event.key === "Meta") {
-                    return false;
-                }
-
-                event.preventDefault();
-                const mods = {
-                    ctrl: event.ctrlKey || this.#armed.ctrl,
-                    alt: event.altKey || this.#armed.alt,
-                    shift: event.shiftKey || this.#armed.shift,
-                    super: event.metaKey,
-                };
-                const utf8 = event.key.length === 1 && !mods.ctrl && !mods.alt ? event.key : "";
-                this.disarm();
-                this.#emit("rex-input", { keys: [{ key: event.code || event.key, mods, utf8 }] });
-
-                return false;
-            }
-
-            return true;
-        });
-
-        // Raw terminal input (keystrokes, soft-keyboard text, SGR mouse reports).
-        const dataSub = term.onData((data) => {
-            if (isTerminalReply(data)) return;
-
-            // If mobile sticky modifiers are armed and a soft keyboard emitted a single character via IME,
-            // route it as a modified Rex key event so Ctrl+C / Alt+B work from iOS & Android keyboards.
-            if (this.#hasArmed() && data.length === 1) {
-                const keyCode = keyCodeForChar(data);
-
-                if (keyCode !== null) {
-                    const mods = { ...this.#armed };
-                    const utf8 = mods.shift && !mods.ctrl && !mods.alt ? data.toUpperCase() : "";
-                    this.disarm();
-                    this.#emit("rex-input", { keys: [{ key: keyCode, mods, utf8 }] });
-
-                    return;
-                }
-            }
-
-            this.disarm();
-            this.#emit("rex-input", { text: data });
-        });
-
-        // Binary data (e.g., legacy mouse reports).
-        const binSub = term.onBinary((data) => {
-            this.#emit("rex-input", { text: data });
-        });
-
-        const titleSub = term.onTitleChange((title) => {
-            this.#emit("rex-title", { title });
-        });
-
-        const bellSub = term.onBell(() => {
-            this.bell();
-            this.#emit("rex-bell", {});
-        });
-
-        // OSC 52 clipboard integration (copy & query).
-        const osc52 = term.parser.registerOscHandler(52, (payload) => {
-            const cut = payload.indexOf(";");
-
-            if (cut < 0) return true;
-
-            const selection = payload.slice(0, cut) || "c";
-            const encoded = payload.slice(cut + 1);
-
-            if (encoded === "?") {
-                this.#emit("rex-clipboard-read", { selection });
-            } else {
-                try {
-                    const bytes = decodeBase64Bytes(encoded);
-                    const text = new TextDecoder().decode(bytes);
-                    this.#emit("rex-clipboard-write", { selection, text });
-                } catch {}
-            }
-
-            return true;
-        });
-
-        // Focus & paste on xterm's hidden textarea.
-        const textarea = term.textarea;
-        if (textarea) {
-            textarea.setAttribute("autocapitalize", "off");
-            textarea.setAttribute("autocomplete", "off");
-            textarea.setAttribute("autocorrect", "off");
-            textarea.setAttribute("spellcheck", "false");
-            textarea.classList.add("gt-input");
-
-            const onFocus = () => {
-                this.classList.add("gt-typing");
-                this.#emit("rex-focus", { inside: true });
-            };
-            const onBlur = () => {
-                this.classList.remove("gt-typing");
-                this.#emit("rex-focus", { inside: false });
-            };
-            const onPaste = (event) => {
-                const text = event.clipboardData?.getData("text");
-
-                if (text) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    this.#emit("rex-paste", { text });
-                }
-            };
-
-            textarea.addEventListener("focus", onFocus);
-            textarea.addEventListener("blur", onBlur);
-            textarea.addEventListener("paste", onPaste, true);
-
-            this.#stops.push(() => {
-                textarea.removeEventListener("focus", onFocus);
-                textarea.removeEventListener("blur", onBlur);
-                textarea.removeEventListener("paste", onPaste, true);
-            });
+      // Armed mobile modifiers apply to the next keystroke from a soft or hardware keyboard.
+      if (
+        event.type === "keydown" &&
+        this.#hasArmed() &&
+        !event.isComposing &&
+        event.key !== "Unidentified"
+      ) {
+        if (
+          event.key === "Control" ||
+          event.key === "Alt" ||
+          event.key === "Shift" ||
+          event.key === "Meta"
+        ) {
+          return false;
         }
 
-        // Copy non-empty selection on pointerup (matches native desktop & mobile copy ergonomics).
-        const onPointerUp = () => {
-            const selected = term.getSelection();
-
-            if (selected && selected.trim() !== "") {
-                this.#emit("rex-clipboard-write", { selection: "c", text: selected, silent: true });
-            }
+        event.preventDefault();
+        const mods = {
+          ctrl: event.ctrlKey || this.#armed.ctrl,
+          alt: event.altKey || this.#armed.alt,
+          shift: event.shiftKey || this.#armed.shift,
+          super: event.metaKey,
         };
-        host.addEventListener("pointerup", onPointerUp);
-
-        this.#stops.push(
-            () => dataSub.dispose(),
-            () => binSub.dispose(),
-            () => titleSub.dispose(),
-            () => bellSub.dispose(),
-            () => osc52.dispose(),
-            () => host.removeEventListener("pointerup", onPointerUp),
-        );
-    }
-
-    #wirePinchZoom(host) {
-        const onTouchStart = (event) => {
-            if (event.touches.length === 2) {
-                this.#pinchStartDist = pinchDistance(event.touches);
-                this.#pinchStartFont = this.#fontSize;
-            }
-        };
-
-        const onTouchMove = (event) => {
-            if (event.touches.length !== 2 || this.#pinchStartDist <= 0) return;
-
-            event.preventDefault();
-            const ratio = pinchDistance(event.touches) / this.#pinchStartDist;
-            const next = clampFontSize(this.#pinchStartFont * ratio);
-
-            if (next !== this.#fontSize) {
-                this.setFontSize(next);
-                this.#emit("rex-font-change", { fontSize: next });
-            }
-        };
-
-        const onTouchEnd = (event) => {
-            if (event.touches.length < 2) this.#pinchStartDist = 0;
-        };
-
-        host.addEventListener("touchstart", onTouchStart, { passive: true });
-        host.addEventListener("touchmove", onTouchMove, { passive: false });
-        host.addEventListener("touchend", onTouchEnd, { passive: true });
-        host.addEventListener("touchcancel", onTouchEnd, { passive: true });
-
-        this.#stops.push(() => {
-            host.removeEventListener("touchstart", onTouchStart);
-            host.removeEventListener("touchmove", onTouchMove);
-            host.removeEventListener("touchend", onTouchEnd);
-            host.removeEventListener("touchcancel", onTouchEnd);
-        });
-    }
-
-    #wireObservers(host) {
-        const scheduleFit = () => {
-            clearTimeout(this.#resizeTimer);
-            this.#resizeTimer = setTimeout(() => this.fit(true), 80);
-        };
-
-        this.#resizeObserver = new ResizeObserver(scheduleFit);
-        this.#resizeObserver.observe(host);
-
-        const refreshTheme = () => this.refreshTheme();
-        this.#themeObserver = new MutationObserver(refreshTheme);
-        this.#themeObserver.observe(document.documentElement, {
-            attributes: true,
-            attributeFilter: ["class", "style", "data-theme"],
-        });
-
-        const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
-        media?.addEventListener?.("change", refreshTheme);
-        this.#stops.push(() => media?.removeEventListener?.("change", refreshTheme));
-
-        const onFonts = () => {
-            try {
-                this.#webgl?.clearTextureAtlas();
-            } catch {}
-            this.fit(true);
-        };
-        document.fonts?.ready.then(onFonts).catch(() => {});
-        document.fonts?.addEventListener?.("loadingdone", onFonts);
-        this.#stops.push(() => document.fonts?.removeEventListener?.("loadingdone", onFonts));
-    }
-
-    refreshTheme() {
-        if (this.#term === null) return;
-        this.#term.options.theme = readThemeFrom(this);
-    }
-
-    setFontSize(size) {
-        const next = clampFontSize(size);
-        this.#fontSize = next;
-
-        if (this.#term !== null) {
-            this.#term.options.fontSize = next;
-            try {
-                this.#webgl?.clearTextureAtlas();
-            } catch {}
-            this.fit(true);
-        }
-    }
-
-    fit(notify = true) {
-        if (this.#term === null || this.#fit === null || this.#host === null) {
-            return { cols: this.#cols, rows: this.#rows };
-        }
-
-        if (this.#host.clientWidth <= 0 || this.#host.clientHeight <= 0) {
-            return { cols: this.#cols, rows: this.#rows };
-        }
-
-        try {
-            this.#fit.fit();
-        } catch {
-            return { cols: this.#cols, rows: this.#rows };
-        }
-
-        const cols = Math.max(20, Math.min(400, this.#term.cols));
-        const rows = Math.max(5, Math.min(200, this.#term.rows));
-        const changed = cols !== this.#cols || rows !== this.#rows;
-
-        this.#cols = cols;
-        this.#rows = rows;
-
-        if (notify && changed) this.#emit("rex-resize", { cols, rows });
-
-        return { cols, rows };
-    }
-
-    writeBytes(bytes) {
-        if (this.#term === null || bytes.length === 0) return;
-        this.#term.write(bytes);
-    }
-
-    writeBase64(base64) {
-        if (!base64) return;
-        this.writeBytes(decodeBase64Bytes(base64));
-    }
-
-    resetAndWriteBase64(base64) {
-        if (this.#term === null) return;
-        this.#term.reset();
-        if (base64) this.writeBase64(base64);
-    }
-
-    /** Toggles a sticky modifier (Ctrl, Alt, Shift) without clearing the others so chords combine. */
-    toggleArm(name) {
-        if (!(name in this.#armed)) return this.armed;
-        this.#armed[name] = !this.#armed[name];
-
-        return this.armed;
-    }
-
-    disarm() {
-        if (!this.#hasArmed()) return false;
-        this.#armed = { ctrl: false, alt: false, shift: false };
-        this.#emit("rex-armed", { armed: this.armed });
-
-        return true;
-    }
-
-    #hasArmed() {
-        return this.#armed.ctrl || this.#armed.alt || this.#armed.shift;
-    }
-
-    /** Presses a key from the mobile accessory bar, applying any armed sticky modifiers. */
-    pressKey(key, text) {
-        const hasMods = this.#hasArmed();
-        const mods = hasMods ? { ...this.#armed } : {};
-
+        const utf8 = event.key.length === 1 && !mods.ctrl && !mods.alt ? event.key : "";
         this.disarm();
+        this.#emit("rex-input", { keys: [{ key: event.code || event.key, mods, utf8 }] });
 
-        if (!hasMods && text !== undefined) {
-            this.#emit("rex-input", { text });
-        } else {
-            const utf8 = text !== undefined && !mods.ctrl && !mods.alt ? text : "";
-            this.#emit("rex-input", { keys: [{ key, mods, ...(utf8 ? { utf8 } : {}) }] });
+        return false;
+      }
+
+      return true;
+    });
+
+    // Raw terminal input (keystrokes, soft-keyboard text, SGR mouse reports).
+    const dataSub = term.onData((data) => {
+      if (isTerminalReply(data)) return;
+
+      // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
+      this.#stopThrow();
+
+      // If mobile sticky modifiers are armed and a soft keyboard emitted a single character via IME,
+      // route it as a modified Rex key event so Ctrl+C / Alt+B work from iOS & Android keyboards.
+      if (this.#hasArmed() && data.length === 1) {
+        const keyCode = keyCodeForChar(data);
+
+        if (keyCode !== null) {
+          const mods = { ...this.#armed };
+          const utf8 = mods.shift && !mods.ctrl && !mods.alt ? data.toUpperCase() : "";
+          this.disarm();
+          this.#emit("rex-input", { keys: [{ key: keyCode, mods, utf8 }] });
+
+          return;
+        }
+      }
+
+      this.disarm();
+      this.#emit("rex-input", { text: data });
+    });
+
+    // Binary data (e.g., legacy mouse reports).
+    const binSub = term.onBinary((data) => {
+      this.#emit("rex-input", { text: data });
+    });
+
+    const titleSub = term.onTitleChange((title) => {
+      this.#emit("rex-title", { title });
+    });
+
+    const bellSub = term.onBell(() => {
+      this.bell();
+      this.#emit("rex-bell", {});
+    });
+
+    // OSC 52 clipboard integration (copy & query).
+    const osc52 = term.parser.registerOscHandler(52, (payload) => {
+      const cut = payload.indexOf(";");
+
+      if (cut < 0) return true;
+
+      const selection = payload.slice(0, cut) || "c";
+      const encoded = payload.slice(cut + 1);
+
+      if (encoded === "?") {
+        this.#emit("rex-clipboard-read", { selection });
+      } else {
+        try {
+          const bytes = decodeBase64Bytes(encoded);
+          const text = new TextDecoder().decode(bytes);
+          this.#emit("rex-clipboard-write", { selection, text });
+        } catch {}
+      }
+
+      return true;
+    });
+
+    // Focus & paste on xterm's hidden textarea.
+    const textarea = term.textarea;
+    if (textarea) {
+      textarea.setAttribute("autocapitalize", "off");
+      textarea.setAttribute("autocomplete", "off");
+      textarea.setAttribute("autocorrect", "off");
+      textarea.setAttribute("spellcheck", "false");
+      textarea.classList.add("gt-input");
+
+      const onFocus = () => {
+        this.classList.add("gt-typing");
+        this.#emit("rex-focus", { inside: true });
+      };
+      const onBlur = () => {
+        this.classList.remove("gt-typing");
+        this.#emit("rex-focus", { inside: false });
+      };
+      const onPaste = (event) => {
+        const text = event.clipboardData?.getData("text");
+
+        if (text) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          this.#stopThrow();
+          this.#emit("rex-paste", { text });
+        }
+      };
+
+      /*
+       * Text that no press came before is text of the keyboard on the screen: a hardware keyboard sends the press
+       * first, and a keyboard on the screen sends only what it typed. That is the one thing a floating keyboard
+       * says about itself -- it covers the window without changing it, so nothing about the window tells the page
+       * that it is there -- and it is what keeps the row of keys that a soft keyboard has not got under it.
+       */
+      const onInput = () => {
+        if (!this.#pressed) this.#emit("rex-soft-key", {});
+
+        this.#pressed = false;
+      };
+
+      textarea.addEventListener("focus", onFocus);
+      textarea.addEventListener("blur", onBlur);
+      textarea.addEventListener("paste", onPaste, true);
+      textarea.addEventListener("input", onInput);
+
+      this.#stops.push(() => {
+        textarea.removeEventListener("focus", onFocus);
+        textarea.removeEventListener("blur", onBlur);
+        textarea.removeEventListener("paste", onPaste, true);
+        textarea.removeEventListener("input", onInput);
+      });
+    }
+
+    // Copy non-empty selection on pointerup (matches native desktop & mobile copy ergonomics).
+    const onPointerUp = () => {
+      const selected = term.getSelection();
+
+      if (selected && selected.trim() !== "") {
+        this.#emit("rex-clipboard-write", { selection: "c", text: selected, silent: true });
+      }
+    };
+    host.addEventListener("pointerup", onPointerUp);
+
+    this.#stops.push(
+      () => dataSub.dispose(),
+      () => binSub.dispose(),
+      () => titleSub.dispose(),
+      () => bellSub.dispose(),
+      () => osc52.dispose(),
+      () => host.removeEventListener("pointerup", onPointerUp),
+    );
+  }
+
+  /**
+   * A finger on the terminal, and the two gestures that one or two of them are: a drag through the scrollback, and a
+   * pinch of the font.
+   *
+   * The scrollback is the only way back to what a program printed before, and xterm's viewport answers a wheel and
+   * nothing else, so a phone, which has no wheel, can reach no line above the screen. A finger that travels moves the
+   * view, and a finger that stays is still a tap that gives the keys.
+   */
+  #wireTouches(host) {
+    const onTouchStart = (event) => {
+      if (event.touches.length === 1) {
+        this.#pan.line = this.#lineHeight();
+        this.#pan.start(event.touches[0].clientY, performance.now());
+        this.#arrows = this.#arrowKeys();
+        this.#holdSmooth();
+
+        return;
+      }
+
+      // A second finger is a pinch, not a pan: the view stops where it is, and so does a throw.
+      this.#pan.cancel();
+      this.#pinchStartDist = event.touches.length === 2 ? pinchDistance(event.touches) : 0;
+      this.#pinchStartFont = this.#fontSize;
+    };
+
+    const onTouchMove = (event) => {
+      if (event.touches.length === 2 && this.#pinchStartDist > 0) {
+        event.preventDefault();
+
+        const ratio = pinchDistance(event.touches) / this.#pinchStartDist;
+        const next = clampFontSize(this.#pinchStartFont * ratio);
+
+        if (next !== this.#fontSize) {
+          this.setFontSize(next);
+          this.#emit("rex-font-change", { fontSize: next });
         }
 
-        this.#term?.scrollToBottom();
+        return;
+      }
+
+      if (event.touches.length !== 1) return;
+
+      // The browser may not take this gesture for a scroll of the page, and it decides before the finger has travelled
+      // the little that tells a tap from a swipe: a gesture that it takes is one that it cancels.
+      if (event.cancelable) event.preventDefault();
+
+      this.#pending += this.#pan.move(event.touches[0].clientY, performance.now());
+
+      if (this.#pending !== 0) this.#scheduleScroll();
+    };
+
+    const onTouchEnd = (event) => {
+      if (event.touches.length > 0) {
+        // A pinch that leaves one finger is not a throw: the view starts again from where that finger is.
+        if (event.touches.length === 1) {
+          this.#arrows = this.#arrowKeys();
+          this.#pan.start(event.touches[0].clientY, performance.now());
+        }
+
+        this.#pinchStartDist = 0;
+
+        return;
+      }
+
+      this.#pinchStartDist = 0;
+      this.#pan.end(performance.now());
+
+      // A program on the other screen has no scrollback to throw through: its keys go as the finger moves.
+      if (this.#arrows) this.#pan.stop();
+
+      if (this.#pan.throwing || this.#pending !== 0) this.#scheduleScroll();
+      else this.#releaseSmooth();
+    };
+
+    const onTouchCancel = () => {
+      this.#pinchStartDist = 0;
+      this.#pan.cancel();
+      this.#pending = 0;
+      this.#releaseSmooth();
+    };
+
+    host.addEventListener("touchstart", onTouchStart, { passive: true });
+    host.addEventListener("touchmove", onTouchMove, { passive: false });
+    host.addEventListener("touchend", onTouchEnd, { passive: true });
+    host.addEventListener("touchcancel", onTouchCancel, { passive: true });
+
+    this.#stops.push(() => {
+      host.removeEventListener("touchstart", onTouchStart);
+      host.removeEventListener("touchmove", onTouchMove);
+      host.removeEventListener("touchend", onTouchEnd);
+      host.removeEventListener("touchcancel", onTouchCancel);
+      this.#stopScroll();
+    });
+  }
+
+  /** The height of one line of the view, in pixels: the screen is as tall as the rows that it drew. */
+  #lineHeight() {
+    const screen = this.#host?.querySelector(".xterm-screen");
+    const rows = this.#term?.rows ?? 0;
+    const height = screen?.getBoundingClientRect().height ?? 0;
+
+    return rows > 0 && height > 0 ? height / rows : 16;
+  }
+
+  /**
+   * Whether moving the view is a key of the program rather than a scroll of the scrollback.
+   *
+   * A program on the other screen has no scrollback: xterm turns a wheel there into Up and Down, so a finger does the
+   * same. A program that tracks the mouse hears its wheel itself, and a page that has no mouse leaves that to the wheel.
+   */
+  #arrowKeys() {
+    const term = this.#term;
+
+    if (term === null) return false;
+    if (term.buffer.active.type !== "alternate") return false;
+
+    return term.modes.mouseTrackingMode === "none";
+  }
+
+  /**
+   * The view follows the finger on every frame while it is down. xterm's smooth scroll would trail the finger by its own
+   * delay, so the gesture turns it off: the finger's own motion is the smoothness. The terminal's setting goes back to
+   * what it was when the gesture ends.
+   */
+  #holdSmooth() {
+    if (this.#smooth !== null || this.#term === null) return;
+
+    this.#smooth = this.#term.options.smoothScrollDuration;
+    this.#term.options.smoothScrollDuration = 0;
+  }
+
+  #releaseSmooth() {
+    if (this.#smooth === null) return;
+
+    if (this.#term !== null) this.#term.options.smoothScrollDuration = this.#smooth;
+    this.#smooth = null;
+  }
+
+  /** One scroll of the view a frame, so that a burst of finger samples makes one call and not a lost one. */
+  #scheduleScroll() {
+    if (this.#scrollFrame !== 0) return;
+
+    this.#scrollFrame = requestAnimationFrame((now) => this.#flushScroll(now));
+  }
+
+  #flushScroll(now) {
+    this.#scrollFrame = 0;
+
+    const lines = this.#pending + this.#pan.coast(now);
+
+    this.#pending = 0;
+
+    if (lines !== 0) this.#moveView(lines);
+
+    if (this.#pan.throwing) this.#scheduleScroll();
+    else if (!this.#pan.moving) this.#releaseSmooth();
+  }
+
+  /** Moves the view by whole lines: the scrollback, or the key that a program on the other screen takes for a line. */
+  #moveView(lines) {
+    if (this.#arrows) {
+      const key = `\x1b${this.#term?.modes.applicationCursorKeysMode ? "O" : "["}${lines < 0 ? "A" : "B"}`;
+
+      for (let each = 0; each < Math.abs(lines); each += 1) this.#term?.input(key);
+
+      return;
     }
 
-    focus() {
-        this.#term?.focus();
+    this.#term?.scrollLines(lines);
+  }
+
+  /** Stops the view where it is, without taking the gesture from the finger that is still on it. */
+  #stopThrow() {
+    this.#pan.stop();
+    this.#pending = 0;
+  }
+
+  /** Ends a gesture that is on its way, as a page that goes or a terminal that closes does. */
+  #stopScroll() {
+    this.#pending = 0;
+    this.#pan.cancel();
+
+    if (this.#scrollFrame !== 0) {
+      cancelAnimationFrame(this.#scrollFrame);
+      this.#scrollFrame = 0;
     }
 
-    blur() {
-        this.#term?.blur();
+    this.#releaseSmooth();
+  }
+
+  #wireObservers(host) {
+    const scheduleFit = () => {
+      clearTimeout(this.#resizeTimer);
+      this.#resizeTimer = setTimeout(() => this.fit(true), 80);
+    };
+
+    this.#resizeObserver = new ResizeObserver(scheduleFit);
+    this.#resizeObserver.observe(host);
+
+    const refreshTheme = () => this.refreshTheme();
+    this.#themeObserver = new MutationObserver(refreshTheme);
+    this.#themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme"],
+    });
+
+    const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+    media?.addEventListener?.("change", refreshTheme);
+    this.#stops.push(() => media?.removeEventListener?.("change", refreshTheme));
+
+    const onFonts = () => {
+      try {
+        this.#webgl?.clearTextureAtlas();
+      } catch {}
+      this.fit(true);
+    };
+    document.fonts?.ready.then(onFonts).catch(() => {});
+    document.fonts?.addEventListener?.("loadingdone", onFonts);
+    this.#stops.push(() => document.fonts?.removeEventListener?.("loadingdone", onFonts));
+  }
+
+  refreshTheme() {
+    if (this.#term === null) return;
+    this.#term.options.theme = readThemeFrom(this);
+  }
+
+  setFontSize(size) {
+    const next = clampFontSize(size);
+    this.#fontSize = next;
+
+    if (this.#term !== null) {
+      this.#term.options.fontSize = next;
+      try {
+        this.#webgl?.clearTextureAtlas();
+      } catch {}
+      this.fit(true);
+    }
+  }
+
+  fit(notify = true) {
+    if (this.#term === null || this.#fit === null || this.#host === null) {
+      return { cols: this.#cols, rows: this.#rows };
     }
 
-    hasFocus() {
-        return this.#term?.textarea !== undefined && document.activeElement === this.#term.textarea;
+    if (this.#host.clientWidth <= 0 || this.#host.clientHeight <= 0) {
+      return { cols: this.#cols, rows: this.#rows };
     }
 
-    scrollToBottom() {
-        this.#term?.scrollToBottom();
+    try {
+      this.#fit.fit();
+    } catch {
+      return { cols: this.#cols, rows: this.#rows };
     }
 
-    bell() {
-        this.classList.remove("gt-bell");
-        void this.offsetWidth;
-        this.classList.add("gt-bell");
-        clearTimeout(this.#bellTimer);
-        this.#bellTimer = setTimeout(() => this.classList.remove("gt-bell"), 140);
+    const cols = Math.max(20, Math.min(400, this.#term.cols));
+    const rows = Math.max(5, Math.min(200, this.#term.rows));
+    const changed = cols !== this.#cols || rows !== this.#rows;
+
+    this.#cols = cols;
+    this.#rows = rows;
+
+    if (notify && changed) this.#emit("rex-resize", { cols, rows });
+
+    return { cols, rows };
+  }
+
+  writeBytes(bytes) {
+    if (this.#term === null || bytes.length === 0) return;
+    this.#term.write(bytes);
+  }
+
+  writeBase64(base64) {
+    if (!base64) return;
+    this.writeBytes(decodeBase64Bytes(base64));
+  }
+
+  resetAndWriteBase64(base64) {
+    if (this.#term === null) return;
+    this.#term.reset();
+    if (base64) this.writeBase64(base64);
+  }
+
+  /** Toggles a sticky modifier (Ctrl, Alt, Shift) without clearing the others so chords combine. */
+  toggleArm(name) {
+    if (!(name in this.#armed)) return this.armed;
+    this.#armed[name] = !this.#armed[name];
+
+    return this.armed;
+  }
+
+  disarm() {
+    if (!this.#hasArmed()) return false;
+    this.#armed = { ctrl: false, alt: false, shift: false };
+    this.#emit("rex-armed", { armed: this.armed });
+
+    return true;
+  }
+
+  #hasArmed() {
+    return this.#armed.ctrl || this.#armed.alt || this.#armed.shift;
+  }
+
+  /** Presses a key from the mobile accessory bar, applying any armed sticky modifiers. */
+  pressKey(key, text) {
+    const hasMods = this.#hasArmed();
+    const mods = hasMods ? { ...this.#armed } : {};
+
+    this.disarm();
+    this.#stopThrow();
+
+    if (!hasMods && text !== undefined) {
+      this.#emit("rex-input", { text });
+    } else {
+      const utf8 = text !== undefined && !mods.ctrl && !mods.alt ? text : "";
+      this.#emit("rex-input", { keys: [{ key, mods, ...(utf8 ? { utf8 } : {}) }] });
     }
+
+    this.#term?.scrollToBottom();
+  }
+
+  focus() {
+    this.#term?.focus();
+  }
+
+  blur() {
+    this.#term?.blur();
+  }
+
+  hasFocus() {
+    return this.#term?.textarea !== undefined && document.activeElement === this.#term.textarea;
+  }
+
+  scrollToBottom() {
+    this.#term?.scrollToBottom();
+  }
+
+  bell() {
+    this.classList.remove("gt-bell");
+    void this.offsetWidth;
+    this.classList.add("gt-bell");
+    clearTimeout(this.#bellTimer);
+    this.#bellTimer = setTimeout(() => this.classList.remove("gt-bell"), 140);
+  }
 }
 
 function keyCodeForChar(char) {
-    if (/^[a-z]$/i.test(char)) return `Key${char.toUpperCase()}`;
-    if (/^[0-9]$/.test(char)) return `Digit${char}`;
+  if (/^[a-z]$/i.test(char)) return `Key${char.toUpperCase()}`;
+  if (/^[0-9]$/.test(char)) return `Digit${char}`;
 
-    return null;
+  return null;
 }
 
 if (typeof customElements !== "undefined" && !customElements.get("rex-terminal")) {
-    customElements.define("rex-terminal", RexTerminalElement);
+  customElements.define("rex-terminal", RexTerminalElement);
 }

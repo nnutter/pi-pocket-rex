@@ -19,72 +19,76 @@ const made: Array<FakeWeb | FakeRex> = [];
 const states: string[] = [];
 
 afterEach(async () => {
-    const all = made.splice(0);
+  const all = made.splice(0);
 
-    for (const each of all) if ("dispose" in each) await each.dispose();
-    for (const each of all) if (!("dispose" in each)) each.stop();
+  for (const each of all) if ("dispose" in each) await each.dispose();
+  for (const each of all) if (!("dispose" in each)) each.stop();
 
-    for (const folder of states.splice(0)) rmSync(folder, { recursive: true, force: true });
+  for (const folder of states.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 function serve(): FakeRex {
-    const server = fakeRex({
-        sessions: [{ session_id: "session:1", label: "cosmic-brook" }],
-        blocks: [{ block_id: "block:1", creator_name: "com.superlogical.terminal" }],
-    });
+  const server = fakeRex({
+    sessions: [{ session_id: "session:1", label: "cosmic-brook" }],
+    blocks: [{ block_id: "block:1", creator_name: "com.superlogical.terminal" }],
+  });
 
-    made.push(server);
+  made.push(server);
 
-    return server;
+  return server;
 }
 
 function module(server: FakeRex, settings: Record<string, string> = {}): FakeWeb {
-    // A module remembers what it made in Pi Pocket's data folder, so a test gets a folder of its own: the tests of
-    // this repository never write into the folder of the person who runs them.
-    const state = mkdtempSync(join(tmpdir(), "rex-state-"));
+  // A module remembers what it made in Pi Pocket's data folder, so a test gets a folder of its own: the tests of
+  // this repository never write into the folder of the person who runs them.
+  const state = mkdtempSync(join(tmpdir(), "rex-state-"));
 
-    process.env.PI_POCKET_DIR = state;
-    states.push(state);
+  process.env.PI_POCKET_DIR = state;
+  states.push(state);
 
-    const fake = fakeWeb({
-        settings: { local: server.url, ...settings },
-        sessions: [{ id: 7, cwd: root, title: "Here", archived: false, updatedAt: 0 }],
-    });
+  const fake = fakeWeb({
+    settings: { local: server.url, ...settings },
+    sessions: [{ id: 7, cwd: root, title: "Here", archived: false, updatedAt: 0 }],
+  });
 
-    made.push(fake);
-    createRex(fake.host as never, fake.web);
+  made.push(fake);
+  createRex(fake.host as never, fake.web);
 
-    return fake;
+  return fake;
 }
 
 test("refuses a machine that the list does not have", async () => {
-    const fake = module(serve());
+  const fake = module(serve());
 
-    await expect(
-        fake.call({
-            method: "POST",
-            path: "terminals",
-            body: { host: "ws://127.0.0.1:1", session: "session:1", conversation: 7, cols: 40, rows: 6 },
-        }),
-    ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    fake.call({
+      method: "POST",
+      path: "terminals",
+      body: { host: "ws://127.0.0.1:1", session: "session:1", conversation: 7, cols: 40, rows: 6 },
+    }),
+  ).rejects.toMatchObject({ status: 404 });
 });
 
 test("refuses a machine that the list does not have", async () => {
-    const fake = module(serve());
+  const fake = module(serve());
 
-    await expect(
-        fake.call({
-            method: "POST",
-            path: "terminals",
-            body: { host: "ws://127.0.0.1:1", session: "session:1", conversation: 7, cols: 40, rows: 6 },
-        }),
-    ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    fake.call({
+      method: "POST",
+      path: "terminals",
+      body: { host: "ws://127.0.0.1:1", session: "session:1", conversation: 7, cols: 40, rows: 6 },
+    }),
+  ).rejects.toMatchObject({ status: 404 });
 });
 
 test("says where to add a machine when this machine has no server of its own", async () => {
-    const fake = module(serve(), { local: "/nonexistent/rex/server.sock" });
+  const fake = module(serve(), { local: "/nonexistent/rex/server.sock" });
 
-    await expect(
-        fake.call({ method: "POST", path: "machines", body: { label: "build", endpoint: "build.example.ts.net" } }),
-    ).rejects.toMatchObject({ status: 503 });
+  await expect(
+    fake.call({
+      method: "POST",
+      path: "machines",
+      body: { label: "build", endpoint: "build.example.ts.net" },
+    }),
+  ).rejects.toMatchObject({ status: 503 });
 });
