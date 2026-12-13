@@ -319,6 +319,8 @@ test("takes the session's terminal block, and seeds its initial snapshot", async
   expect(answer.terminal).toMatchObject({
     host: server.url,
     session: "session:1",
+    sessionLabel: "Pi Pocket",
+    windowLabel: "Here",
     block: "block:1",
     cols: 40,
     rows: 6,
@@ -630,7 +632,7 @@ test("shows the shell of a window that Rex already holds, without taking it from
   const { terminal } = await open(fake, server, { session: "session:1", block: "block:2" });
 
   expect(terminal).toMatchObject({ session: "session:1", block: "block:2" });
-  expect(terminal).toMatchObject({ windowLabel: "Their own" });
+  expect(terminal).toMatchObject({ sessionLabel: "Pi Pocket", windowLabel: "Their own" });
 
   // The shell is the one that was there: no second one, and no owner taken from the app that shows it.
   expect(methods(server)).not.toContain("session.new_window");

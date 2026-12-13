@@ -67,7 +67,41 @@ describe("the room that the window leaves the page", () => {
 });
 
 describe("the name in the bar", () => {
-  test("names the window or the pane that the terminal shows", () => {
+  test("names the session and the window that the terminal shows, and not the pane", () => {
+    expect(
+      whereName({
+        host: "frame",
+        sessionLabel: "Pi Pocket",
+        windowLabel: "next@pi-pocket-rex",
+        session: "Tillit",
+        connecting: false,
+      }),
+    ).toBe("Pi Pocket · next@pi-pocket-rex");
+  });
+
+  test("names the window alone when the session is not known", () => {
+    expect(
+      whereName({
+        host: "frame",
+        windowLabel: "Their own",
+        session: "vim README.md",
+        connecting: false,
+      }),
+    ).toBe("Their own");
+  });
+
+  test("names the shell that a window without a name of its own holds", () => {
+    expect(
+      whereName({
+        host: "frame",
+        sessionLabel: "Pi Pocket",
+        session: "vim README.md",
+        connecting: false,
+      }),
+    ).toBe("Pi Pocket · vim README.md");
+  });
+
+  test("names the window or the pane that the terminal shows, when it has neither name", () => {
     expect(whereName({ host: "frame", session: "close@pi-pocket-rex", connecting: false })).toBe(
       "close@pi-pocket-rex",
     );

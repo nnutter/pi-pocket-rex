@@ -37,11 +37,19 @@ export function roomHeight(box, view) {
 }
 
 /**
- * What the bar calls the terminal: the window or pane that it shows, or what it is doing while it has no name yet. A
- * terminal that a page has not opened is connecting, and not a terminal that cannot be named.
+ * What the bar calls the terminal: the session and the window that it shows, and not the pane, whose name is the
+ * program's. A window that has no name of its own falls back to the program's name in it, and a terminal that a page
+ * has not opened yet is connecting rather than a terminal that cannot be named.
  */
 export function whereName(state) {
-  return state.session || (state.connecting === false ? "Terminal" : "Connecting…");
+  const session = (state.sessionLabel ?? "").trim();
+  const window = (state.windowLabel ?? "").trim();
+  const shell = (state.session ?? "").trim();
+  const named = [session, window !== "" ? window : shell].filter((each) => each !== "").join(" · ");
+
+  if (named !== "") return named;
+
+  return state.connecting === false ? "Terminal" : "Connecting…";
 }
 
 /**
@@ -694,8 +702,10 @@ export class TerminalView {
       host: answer.terminal.hostLabel ?? "",
       hostKey: this.#hostKey ?? "",
       sessionId: this.#sessionId ?? "",
-      // The name that the terminal shows from the first frame: the window's name, or the shell's own.
+      // The names that the bar shows: the session's, the window's, and, for a window that has none, the shell's own.
       session: answer.terminal.shellTitle ?? "",
+      sessionLabel: answer.terminal.sessionLabel ?? "",
+      windowLabel: answer.terminal.windowLabel ?? "",
       pane: answer.terminal.block ?? "",
       panes: Array.isArray(answer.panes) ? answer.panes : [],
       layout: answer.layout ?? null,

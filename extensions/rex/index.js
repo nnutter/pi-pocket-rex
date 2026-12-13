@@ -863,8 +863,8 @@ function TerminalPage({
       ? "is-ended"
       : "is-alive";
 
-  // What the terminal is, under the machine's name: the window or pane that it shows, or what it is doing while it
-  // has no name yet.
+  // What the terminal is, under the machine's name: the session and the window that it shows, or what it is doing
+  // while it has no name yet.
   const where = whereName(state);
 
   const pickInPlace = (host, win) => {

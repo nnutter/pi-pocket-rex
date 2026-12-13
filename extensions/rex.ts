@@ -80,6 +80,8 @@ interface Terminal {
   hostLabel: string;
   /** The Rex session, the window in it, and the block in that window. */
   sessionId: string;
+  /** The session's own name, such as Pi Pocket, which the bar shows beside the window's. */
+  sessionLabel: string;
   windowId: string;
   /** The name of the window that holds the block, which is what the bar under the terminal shows. */
   windowLabel: string;
@@ -123,6 +125,8 @@ interface Shell {
   blockId: string;
   /** The window's label, which is the conversation's name. */
   windowLabel: string;
+  /** The session's own name, when the look that found the window read it. */
+  sessionLabel?: string;
   /** Whether this module opened the shell. A window that Rex already had keeps the shell that is in it. */
   owned: boolean;
 }
@@ -861,7 +865,9 @@ export default function createRex(host: Host | null, web: Web) {
     fresh: boolean,
   ): Promise<Shell> {
     const client = await online(host);
-    const windows = (await view(client, sessionId)).windows ?? [];
+    const found = await view(client, sessionId);
+    const windows = found.windows ?? [];
+    const sessionLabel = (found.label ?? "").trim();
     const name = windowName(request.sessions(), conversation);
     const folder = folderOf(request.sessions(), conversation);
     let own = windowOf(host.key, conversation, folder, windows);
@@ -914,6 +920,7 @@ export default function createRex(host: Host | null, web: Web) {
           windowId: own.window_id,
           blockId: primary,
           windowLabel: name,
+          sessionLabel,
           owned: mine(host.key, sessionId, primary),
         };
 
@@ -932,20 +939,24 @@ export default function createRex(host: Host | null, web: Web) {
           windowId: own.window_id,
           blockId,
           windowLabel: name,
+          sessionLabel,
           owned: mine(host.key, sessionId, blockId),
         };
       }
     }
 
-    return await newShell(
-      client,
-      host.key,
-      sessionId,
-      name,
-      folder,
-      takenOf(windows),
-      conversation,
-    );
+    return {
+      ...(await newShell(
+        client,
+        host.key,
+        sessionId,
+        name,
+        folder,
+        takenOf(windows),
+        conversation,
+      )),
+      sessionLabel,
+    };
   }
 
   /**
@@ -958,7 +969,8 @@ export default function createRex(host: Host | null, web: Web) {
     sessionId: string,
     blockId: string,
   ): Promise<Shell> {
-    const windows = (await view(client, sessionId)).windows ?? [];
+    const found = await view(client, sessionId);
+    const windows = found.windows ?? [];
 
     for (const window of windows) {
       const block = blocksOf(window).find((each) => each.block_id === blockId);
@@ -973,6 +985,7 @@ export default function createRex(host: Host | null, web: Web) {
         windowId: window.window_id,
         blockId,
         windowLabel: (window.label ?? "").trim(),
+        sessionLabel: (found.label ?? "").trim(),
         owned: mine(hostKey, sessionId, blockId),
       };
     }
@@ -1578,7 +1591,13 @@ export default function createRex(host: Host | null, web: Web) {
     rememberBlock(hostKey, sessionId, blockId);
     rememberPane(hostKey, sessionId, anchor.windowId, blockId);
 
-    return { windowId: anchor.windowId, blockId, windowLabel: anchor.windowLabel, owned: true };
+    return {
+      windowId: anchor.windowId,
+      blockId,
+      windowLabel: anchor.windowLabel,
+      sessionLabel: anchor.sessionLabel,
+      owned: true,
+    };
   }
 
   /** The terminal that a Rex block belongs to, when this module has one. */
@@ -1690,6 +1709,7 @@ export default function createRex(host: Host | null, web: Web) {
       host: terminal.hostKey,
       hostLabel: terminal.hostLabel,
       session: terminal.sessionId,
+      sessionLabel: terminal.sessionLabel,
       windowLabel: terminal.windowLabel,
       /** Whether this module opened the shell, or only watches the one that Rex already had. */
       owned: terminal.owned,
@@ -1974,6 +1994,7 @@ export default function createRex(host: Host | null, web: Web) {
       hostKey: host.key,
       hostLabel: host.label,
       sessionId,
+      sessionLabel: shell.sessionLabel ?? "",
       windowId: shell.windowId,
       windowLabel: shell.windowLabel,
       blockId,
@@ -2908,6 +2929,7 @@ export default function createRex(host: Host | null, web: Web) {
       if (existing !== undefined) {
         // A window that a conversation renamed carries the new name now, and the bar under the terminal shows it.
         existing.windowLabel = shell.windowLabel;
+        existing.sessionLabel = shell.sessionLabel ?? existing.sessionLabel;
 
         if (existing.cols !== cols || existing.rows !== rows) {
           existing.cols = cols;

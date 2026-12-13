@@ -73,7 +73,7 @@ There are two ways to the picker, and either one is two taps:
 
 The machine that the terminal is on has a **tick** beside it, and so does the pane that it shows.
 Tap a session under another machine and the terminal opens this conversation's window there.
-Tap a pane and the terminal opens the shell in that pane, and the bar says which machine and window it is.
+Tap a pane and the terminal opens the shell in that pane, and the bar says which machine, session, and window it is.
 That choice lasts while the terminal is open, and a reload comes back to it.
 A terminal that a person opens again after closing the panel shows this conversation's own window, in the Pi Pocket session on the machine that they chose: a shell that they visited is not a place to come back to, but the machine is.
 Tap **This conversation's own terminal**, at the top of the list, to come back to this machine.
