@@ -117,6 +117,152 @@ export function clampFontSize(size) {
   return Math.max(MIN_FONT, Math.min(MAX_FONT, Math.round(size)));
 }
 
+/** How far a finger travels, in pixels, before it is a drag and not a tap. */
+const DRAG_SLOP = 8;
+
+/** The samples of a finger that a throw is measured from: the last tenth of a second of them. */
+const THROW_WINDOW_MS = 100;
+
+/** How fast a throw may be, in pixels a millisecond, and how slow it is when the view stops on its own. */
+const THROW_FASTEST = 4;
+const THROW_SLOWEST = 0.03;
+
+/** How long a throw takes to lose most of its speed: its distance is its speed times this. */
+const THROW_MS = 325;
+
+/**
+ * The lines of the view that a finger on the screen pans, and the lines of a throw that go on after it leaves.
+ *
+ * A finger moves in pixels and a view moves in whole lines, so a pan keeps the part of a line that is left over for the
+ * next move, and the samples of the last tenth of a second of the finger, which are the speed of a throw. A positive
+ * line count is a view that goes toward the newest line, the way `scrollLines` reads it.
+ */
+export class TouchPan {
+  #line = 16;
+  #from = 0;
+  #start = 0;
+  #moving = false;
+  #pixels = 0;
+  #samples = [];
+  #speed = 0;
+  #at = 0;
+
+  /** The height of one line of the view, in pixels, which another font or a keyboard changes. */
+  set line(px) {
+    if (Number.isFinite(px) && px > 0) this.#line = px;
+  }
+
+  get line() {
+    return this.#line;
+  }
+
+  /** Whether the finger has travelled enough to be a drag. */
+  get moving() {
+    return this.#moving;
+  }
+
+  /** Whether the view is still going after a throw. */
+  get throwing() {
+    return this.#speed !== 0;
+  }
+
+  /** A finger comes down: it takes the view from a throw of the one before, and travels from where it is. */
+  start(y, at) {
+    this.#speed = 0;
+    this.#from = y;
+    this.#start = y;
+    this.#moving = false;
+    this.#samples = [{ at, y }];
+  }
+
+  /** The finger travels: the lines that its distance comes to, and 0 until it has travelled enough to be a drag. */
+  move(y, at) {
+    const travel = y - this.#from;
+
+    this.#from = y;
+    this.#samples.push({ at, y });
+
+    if (this.#samples.length > 8) this.#samples.shift();
+
+    if (!this.#moving) {
+      if (Math.abs(y - this.#start) < DRAG_SLOP) return 0;
+      this.#moving = true;
+    }
+
+    // A finger that goes down the screen uncovers what is above the prompt, which is a view that scrolls up.
+    return this.#lines(-travel);
+  }
+
+  /** The finger leaves: the view goes on at the speed that it left at, unless it had stopped. */
+  end(at) {
+    const samples = this.#samples;
+
+    this.#samples = [];
+
+    if (!this.#moving) return;
+    this.#moving = false;
+
+    const last = samples.at(-1);
+
+    if (last === undefined) return;
+
+    const first = samples.find((each) => last.at - each.at <= THROW_WINDOW_MS) ?? last;
+    const took = last.at - first.at;
+
+    if (took <= 0) return;
+
+    const speed = (last.y - first.y) / took;
+
+    if (Math.abs(speed) < THROW_SLOWEST) return;
+
+    // The throw goes the way the finger went, and the view goes the other way: a finger that goes up scrolls down.
+    this.#speed = Math.max(-THROW_FASTEST, Math.min(THROW_FASTEST, speed));
+    this.#at = at;
+  }
+
+  /** What a throw has left for the view on this frame: its lines, and 0 when the frame has not made a whole one. */
+  coast(now) {
+    if (this.#speed === 0) return 0;
+
+    // A frame that took long is a frame that the view moves for, and no more: a throw must not jump.
+    const took = Math.min(Math.max(now - this.#at, 0), 32);
+
+    this.#at = now;
+
+    const lines = this.#lines(-this.#speed * took);
+
+    this.#speed *= Math.exp(-took / THROW_MS);
+    if (Math.abs(this.#speed) < THROW_SLOWEST) this.#speed = 0;
+
+    return lines;
+  }
+
+  /** Stops a view that is going, and keeps the part of a line that is left for the next gesture. */
+  stop() {
+    this.#speed = 0;
+  }
+
+  /** Ends the gesture where the finger is, with nothing left to coast: a second finger makes it a pinch. */
+  cancel() {
+    this.#speed = 0;
+    this.#moving = false;
+    this.#samples = [];
+  }
+
+  /** The whole lines of a distance in pixels, and the part of a line kept for the next distance. */
+  #lines(pixels) {
+    this.#pixels += pixels;
+
+    const lines = Math.trunc(this.#pixels / this.#line);
+
+    if (lines === 0) return 0;
+
+    this.#pixels -= lines * this.#line;
+
+    return lines;
+  }
+}
+
 const BaseElement = globalThis.HTMLElement ?? class {};
 
 export class RexTerminalElement extends BaseElement {

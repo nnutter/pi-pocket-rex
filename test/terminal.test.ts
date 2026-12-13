@@ -21,6 +21,7 @@ import {
   clampFontSize,
   decodeBase64Bytes,
   isTerminalReply,
+  TouchPan,
 } from "../extensions/rex/rex-terminal.js";
 
 describe("the part of a box that is in sight", () => {
@@ -315,5 +316,131 @@ describe("the arrow-movement key", () => {
     pad.move(160, 100);
 
     expect(keys).toEqual([]);
+  });
+});
+
+describe("a finger on the screen", () => {
+  /** A pan of a view whose lines are 16 pixels tall. */
+  const pan = () => {
+    const touch = new TouchPan();
+
+    touch.line = 16;
+
+    return touch;
+  };
+
+  test("moves the view a line for each line that the finger travels", () => {
+    const touch = pan();
+
+    touch.start(200, 0);
+
+    // Up the screen is the newer part of the scrollback, which is a view that scrolls down.
+    expect(touch.move(184, 16)).toBe(1);
+    expect(touch.move(200, 32)).toBe(-1);
+  });
+
+  test("keeps the part of a line that is left over for the next move", () => {
+    const touch = pan();
+
+    touch.start(200, 0);
+
+    expect(touch.move(184, 16)).toBe(1);
+    expect(touch.move(176, 32)).toBe(0);
+    expect(touch.move(168, 48)).toBe(1);
+  });
+
+  test("is not a drag until the finger has travelled far enough to be one", () => {
+    const touch = pan();
+
+    touch.start(200, 0);
+
+    expect(touch.move(204, 16)).toBe(0);
+    expect(touch.move(207, 32)).toBe(0);
+    expect(touch.moving).toBe(false);
+
+    expect(touch.move(208, 48)).toBe(0);
+    expect(touch.moving).toBe(true);
+  });
+
+  test("follows the height of a line when the font changes", () => {
+    const touch = pan();
+
+    touch.line = 32;
+    touch.start(200, 0);
+
+    expect(touch.move(168, 16)).toBe(1);
+  });
+
+  test("keeps the view where it is when the finger stops", () => {
+    const touch = pan();
+
+    touch.start(200, 0);
+    touch.move(184, 200);
+    touch.end(400);
+
+    expect(touch.throwing).toBe(false);
+    expect(touch.coast(416)).toBe(0);
+  });
+
+  test("throws the view on at the speed that the finger left at", () => {
+    const touch = pan();
+
+    touch.start(100, 0);
+    touch.move(90, 10);
+    touch.move(80, 20);
+    touch.end(20);
+
+    expect(touch.throwing).toBe(true);
+
+    // A pixel a millisecond for the 16 milliseconds of a frame is a line of a 16-pixel view.
+    expect(touch.coast(36)).toBe(1);
+    expect(touch.throwing).toBe(true);
+  });
+
+  test("coasts to a stop, and no further than its speed is worth", () => {
+    const touch = pan();
+
+    touch.start(100, 0);
+    touch.move(90, 10);
+    touch.move(80, 20);
+    touch.end(20);
+
+    let lines = 0;
+    let now = 20;
+
+    while (touch.throwing) {
+      now += 16;
+      lines += touch.coast(now);
+    }
+
+    // 1 pixel a millisecond for the 325 milliseconds of a throw is about 20 lines of 16 pixels.
+    expect(lines).toBeGreaterThan(14);
+    expect(lines).toBeLessThan(21);
+  });
+
+  test("takes the view from a throw when a finger comes down again", () => {
+    const touch = pan();
+
+    touch.start(100, 0);
+    touch.move(80, 10);
+    touch.end(10);
+    expect(touch.throwing).toBe(true);
+
+    touch.start(300, 20);
+
+    expect(touch.throwing).toBe(false);
+    expect(touch.move(316, 36)).toBe(0);
+    expect(touch.move(332, 52)).toBe(-1);
+  });
+
+  test("stops where it is when a second finger makes the gesture a pinch", () => {
+    const touch = pan();
+
+    touch.start(100, 0);
+    touch.move(80, 10);
+    touch.cancel();
+
+    expect(touch.moving).toBe(false);
+    expect(touch.throwing).toBe(false);
   });
 });
