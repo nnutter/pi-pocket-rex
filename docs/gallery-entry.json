@@ -54,8 +54,8 @@
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "aeef7b52db2cd99d6ec472c61ea57887d5fae4c259b87780a5cc882df7639256",
-            "size": 33307
+            "sha256": "4f1cdeef90a5af2c13346978401f7eb08a46d3e07acf73388f6b8aa879fd74d2",
+            "size": 33541
         },
         {
             "name": "rex/xterm.js",
