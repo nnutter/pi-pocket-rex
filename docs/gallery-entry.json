@@ -34,8 +34,8 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "e191c0cc772941bec1b80211e3984468550c5662c72b42dd90b12897fcb15383",
-            "size": 54878
+            "sha256": "0f2804ca440e2d668e3bb49064cddea59169f348f38457c598f3147731db1b8d",
+            "size": 56470
         },
         {
             "name": "rex/rex-terminal.js",
@@ -44,8 +44,8 @@
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "893c6b6024b56286f9e47961a34ff1ce2b26f45c49b46746f8c8135280f5cf24",
-            "size": 30360
+            "sha256": "2ad713e2ef1245e44279e2eea2511e91b9b4e7bef4712f456970c81fd897e034",
+            "size": 31204
         },
         {
             "name": "rex/picker.js",

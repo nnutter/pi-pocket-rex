@@ -37,6 +37,21 @@ export function roomHeight(box, view) {
 }
 
 /**
+ * How tall a tablet's docked on-screen keyboard covers, the upper end of it with its predictive bar, by the
+ * screen's orientation -- or 0 where no such allowance is the page's to make. Some windows (an iPad's, in the
+ * home-screen app) do not shrink the visual viewport for a keyboard at all and do not scroll either, so nothing
+ * measuring the viewport learns its height: that a keyboard is up is known only from the focus of the
+ * terminal's field. A phone's screen is under the size cut here, and its keyboard shrinks the viewport itself.
+ * A fine pointer (a hardware keyboard's trackpad, say) shows only the shortcut bar, which is not a keyboard
+ * to shrink for.
+ */
+export function tabletKeyboardHeight({ width, height, fine }) {
+  if (fine || Math.min(width, height) < 600) return 0;
+
+  return height >= width ? 430 : 360;
+}
+
+/**
  * What the bar calls the terminal: the session and the window that it shows, and not the pane, whose name is the
  * program's. A window that has no name of its own falls back to the program's name in it, and a terminal that a page
  * has not opened yet is connecting rather than a terminal that cannot be named.

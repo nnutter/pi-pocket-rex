@@ -323,4 +323,20 @@ describe("a pane of a window that holds another", () => {
       expect(zoomed.strip.filter(Boolean)).toHaveLength(1);
     });
   }, 40_000);
+
+  test("a tablet keyboard that made no room still leaves the row above it", async () => {
+    await withPreview(async (page) => {
+      await page.click(".gt-view");
+      await settle(900);
+
+      const bottom = await page.evaluate(
+        () => document.querySelector(".gt-keys")?.getBoundingClientRect().bottom ?? null,
+      );
+
+      // The harness screen is a tablet by the size cut, landscape: 360 comes off a 700 tall window, and the
+      // viewport here never shrinks for a keyboard at all, as an iPad's does not.
+      expect(bottom).not.toBeNull();
+      expect(bottom!).toBeLessThan(700 - 300);
+    });
+  }, 40_000);
 });
