@@ -33,6 +33,9 @@ const ESC_ICON = "M12 5a7 7 0 1 1-7 7M12 12L6 6M10 6H6v4";
 /** The Tab symbol (⇥), as a 24×24 stroked path. */
 const TAB_ICON = "M4 12h12M11.5 7.5L16 12l-4.5 4.5M20 6v12";
 
+/** The Control chevron (⌃), as a 24×24 stroked path: a chevron round at its point and at its ends, with no box around it. */
+const CONTROL_ICON = "M5 15.5l7-7 7 7";
+
 const KEY_ICONS = {
   Escape: ESC_ICON,
   Tab: TAB_ICON,
@@ -868,13 +871,13 @@ function TerminalPage({
       ${shapes.map((shape) => html`<path d=${shape} />`)}
     </svg>`;
 
-  /** A 24 by 24 stroked icon for a key in the mobile accessory toolbar. */
-  const keyIcon = (path) =>
+  /** A 24 by 24 stroked icon for a key in the mobile accessory toolbar, its stroke `width` units wide: 1.8 unless a key needs a bolder line. */
+  const keyIcon = (path, width = 1.8) =>
     html`<svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.8"
+      stroke-width=${width}
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"
@@ -1193,7 +1196,7 @@ function TerminalPage({
               onPointerDown=${ctrl}
               onClick=${ctrl}
             >
-              ⌃
+              ${keyIcon(CONTROL_ICON, 2.5)}
             </button>
             <div class="gt-keyrow">
               <button

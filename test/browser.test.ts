@@ -551,7 +551,7 @@ describe("Control and the keys of the row", () => {
 
     try {
       await keyboardUp(page);
-      await tapKey(page, "⌃");
+      await tapKey(page, "Control");
 
       expect(await rowShown(page)).toBe(true);
       expect(await armed(page)).toBe(true);
@@ -568,7 +568,7 @@ describe("Control and the keys of the row", () => {
 
     try {
       await keyboardUp(page);
-      await tapKey(page, "⌃");
+      await tapKey(page, "Control");
 
       const sent = await page.evaluate(async () => {
         const seen: unknown[] = [];
@@ -1422,7 +1422,7 @@ describe("the wheel of a laptop", () => {
 describe("the row's modifiers", () => {
   /**
    * The row's Control, Shift, and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
-   * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and ⌃ then `c`
+   * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and Control then `c`
    * sent a plain `c` -- the interrupt that a phone has no other way to send.
    */
   test("go with the letters that the soft keyboard types", async () => {
@@ -1437,7 +1437,7 @@ describe("the row's modifiers", () => {
       await settle(page, 900);
 
       for (const [modifier, letter] of [
-        ["⌃", "g"],
+        ["Control", "g"],
         ["⇧", "a"],
         ["⌥", "b"],
       ] as const) {
