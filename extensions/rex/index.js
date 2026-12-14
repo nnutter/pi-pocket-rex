@@ -90,7 +90,7 @@ function saidOf(state) {
  * The page answers this: the row belongs above the keyboard whose keys the shell takes, and not above one that another
  * box of the app asked for.
  */
-function useSoftKeyboard(pocket) {
+function useSoftKeyboard(pocket, diag) {
   const { useEffect, useRef, useState } = pocket;
   const [up, setUp] = useState(false);
   const resting = useRef(0);
@@ -122,12 +122,25 @@ function useSoftKeyboard(pocket) {
     };
 
     const check = () => {
-      const up = keyboardShown({
-        ...facts(),
-        typing: typing(),
-        wasUp: wasUp.current,
-        screen: screen.current,
-      });
+      const at = { ...facts(), typing: typing(), wasUp: wasUp.current, screen: screen.current };
+      const up = keyboardShown(at);
+
+      if (diag) {
+        diag.current.soft = {
+          via: "check",
+          up,
+          room: madeRoom(at),
+          typing: at.typing,
+          wasUp: at.wasUp,
+          screen: at.screen,
+          rest: Math.round(at.rest),
+          height: Math.round(at.height),
+          viewportHeight: Math.round(at.viewportHeight ?? -1),
+          innerHeight: Math.round(at.innerHeight),
+          availHeight: Math.round(at.availHeight ?? -1),
+          coarse: at.coarse,
+        };
+      }
 
       wasUp.current = up;
       setUp(up);
@@ -222,6 +235,14 @@ function useSoftKeyboard(pocket) {
   const raise = () => {
     screen.current = true;
     wasUp.current = true;
+    if (diag)
+      diag.current.soft = {
+        ...diag.current.soft,
+        via: "soft-key",
+        up: true,
+        screen: true,
+        wasUp: true,
+      };
     setUp(true);
   };
 
@@ -245,7 +266,7 @@ function useSoftKeyboard(pocket) {
  * off the bottom in fit instead, measured against what the viewport already took: reported where the browser
  * reports it, and allowed for on a tablet where it reports nothing.
  */
-function useVisibleRoom(pocket, root, keyboard) {
+function useVisibleRoom(pocket, root, keyboard, diag) {
   const { useEffect } = pocket;
 
   // The keyboard belief is a dependency, not a detail fit reads when one happens: on the iPad that reports
@@ -269,19 +290,36 @@ function useVisibleRoom(pocket, root, keyboard) {
         { top: view.offsetTop, height: view.height, scale: view.scale },
       );
 
+      const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
+      const measured = Math.max(0, bottom - (view.offsetTop + view.height));
+      let occluded = 0;
+
       if (height !== null && keyboard) {
-        const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
-        const occluded = Math.max(
+        occluded = Math.max(
           board,
           tabletKeyboardHeight({
             width: globalThis.screen?.width ?? 0,
             height: globalThis.screen?.height ?? 0,
           }),
         );
-        const measured = Math.max(0, bottom - (view.offsetTop + view.height));
         const allowed = Math.max(0, bottom - top - Math.max(measured, occluded));
 
         if (allowed < height) height = allowed;
+      }
+
+      if (diag) {
+        diag.current.fit = {
+          top: Math.round(top),
+          bottom: Math.round(bottom),
+          full: Math.round(bottom - top),
+          height: height === null ? null : Math.round(height),
+          measured: Math.round(measured),
+          board: Math.round(board),
+          occluded: Math.round(occluded),
+          vvHeight: Math.round(view.height),
+          vvTop: Math.round(view.offsetTop),
+          scale: view.scale,
+        };
       }
 
       page.style.height = height === null ? "" : `${height}px`;
@@ -608,11 +646,14 @@ function TerminalPage({
 
   const [state, setState] = useState({});
   const [dismissed, setDismissed] = useState(null);
-  const [keyboard, raiseRow] = useSoftKeyboard(pocket);
+  // Temporary diagnostics for the tablet keyboard fit: what the belief and the fit decided, shown on the page
+  // below so a screenshot of the device carries the numbers. Goes away once the fit is proven there.
+  const diagRef = useRef({ soft: {}, fit: {} });
+  const [keyboard, raiseRow] = useSoftKeyboard(pocket, diagRef);
   const root = useRef(null);
   const box = useRef(null);
 
-  useVisibleRoom(pocket, root, keyboard);
+  useVisibleRoom(pocket, root, keyboard, diagRef);
 
   const made = useRef(null);
   const activeViewRef = useRef(null);
@@ -1048,6 +1089,28 @@ function TerminalPage({
   // row either way, against the keyboard coming or going after it.
   const [barChoice, setBarChoice] = useState(null);
   const showAccessory = barChoice ?? keyboard;
+
+  // The diagnostics strip's refresh: the numbers above are refs, so a tick twice a second is what re-reads them.
+  const [, setDiagTick] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setDiagTick((tick) => tick + 1), 500);
+
+    return () => clearInterval(id);
+  }, []);
+
+  const diagView = globalThis.window?.visualViewport;
+  const diagLines = [
+    `ua: ${globalThis.navigator?.userAgent ?? "?"}`,
+    `inner ${globalThis.window?.innerWidth}x${globalThis.window?.innerHeight} dpr ${globalThis.window?.devicePixelRatio} screen ${globalThis.screen?.width}x${globalThis.screen?.height} availH ${globalThis.screen?.availHeight}`,
+    `pointer coarse ${globalThis.window?.matchMedia?.("(pointer: coarse)").matches} fine ${globalThis.window?.matchMedia?.("(pointer: fine)").matches} anyFine ${globalThis.window?.matchMedia?.("(any-pointer: fine)").matches} anyCoarse ${globalThis.window?.matchMedia?.("(any-pointer: coarse)").matches} hover ${globalThis.window?.matchMedia?.("(hover: hover)").matches} touch ${globalThis.navigator?.maxTouchPoints}`,
+    `vv ${diagView ? `${Math.round(diagView.width)}x${Math.round(diagView.height)} top ${Math.round(diagView.offsetTop)} scale ${diagView.scale}` : "none"}`,
+    `vk present ${"virtualKeyboard" in (globalThis.navigator ?? {})} rectH ${globalThis.navigator?.virtualKeyboard?.boundingRect?.height} overlays ${globalThis.navigator?.virtualKeyboard?.overlaysContent}`,
+    `soft ${JSON.stringify(diagRef.current.soft)}`,
+    `fit ${JSON.stringify(diagRef.current.fit)}`,
+    `up ${keyboard} choice ${barChoice} row ${showAccessory}`,
+  ];
+
   const pasteClip = once(() => void view()?.pasteFromClipboard());
 
   const statusClass = state.connecting
@@ -1160,6 +1223,7 @@ function TerminalPage({
         ${button(icon(OVER_PLUS, GLASS_OVER), "Larger text", () => view()?.setFont(1), "gt-font")}
       </div>
     </div>
+    <pre class="gt-diag">${diagLines.join("\n")}</pre>
     ${
       panes.length > 1 && !splitMode
         ? html`<div class="gt-switcher" role="tablist" aria-label="Panes">
