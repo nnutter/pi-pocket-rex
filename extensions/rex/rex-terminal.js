@@ -413,11 +413,19 @@ export class RexTerminalElement extends BaseElement {
     // browser keep them, while Control always goes to the shell.
     term.attachCustomKeyEventHandler((event) => {
       /*
-       * A press that names its own key is a keyboard under a person's hands. A keyboard on the screen does not
-       * name its keys: Android announces each one as an unnamed press (keyCode 229), and some send only the text,
-       * with no press at all. Only the first kind says that the shell's own row of keys is not wanted.
+       * A press that names its own key and says where it sits is a keyboard under a person's hands. A keyboard on
+       * the screen does not say where its keys sit: Android announces each one as an unnamed press (keyCode 229, no
+       * code), and some send only the text, with no press at all. The iPhone's glass keys are the exception that
+       * defeats the distinction -- WebKit gives them a character and a code alike -- so this only marks the text
+       * that follows as this press's own, and never decides the row by itself: the page does that from focus,
+       * geometry, and the person's tap.
        */
-      if (event.type === "keydown" && event.key !== "Unidentified" && event.keyCode !== 229) {
+      if (
+        event.type === "keydown" &&
+        event.key !== "Unidentified" &&
+        event.keyCode !== 229 &&
+        event.code !== ""
+      ) {
         this.#pressed = true;
         this.#stopThrow();
         this.#emit("rex-hard-key", {});
@@ -438,6 +446,32 @@ export class RexTerminalElement extends BaseElement {
       // Ctrl+V lets the browser trigger a paste event.
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === "KeyV") {
         return false;
+      }
+
+      // A Control+Shift chord, however its modifiers were gathered: held under the hands (the page's listener on
+      // the document stops those first), armed from the row, or one of each -- the row's Control with this
+      // keyboard's Shift, whose letter arrives uppercase and, on iOS, with no flag to say so. The page's listener
+      // never sees the mixed ones, so they are answered here, with the same codes it listens for.
+      if (
+        event.type === "keydown" &&
+        !event.repeat &&
+        !event.isComposing &&
+        isKeymapCode(event.code)
+      ) {
+        const mods = {
+          ctrl: event.ctrlKey || this.#armed.ctrl,
+          alt: event.altKey || this.#armed.alt,
+          shift: event.shiftKey || this.#armed.shift || isUppercaseLetter(event.key),
+          super: event.metaKey,
+        };
+
+        if (mods.ctrl && mods.shift && !mods.alt && !mods.super) {
+          event.preventDefault();
+          this.disarm();
+          this.#emit("rex-keymap", { code: event.code });
+
+          return false;
+        }
       }
 
       // Armed mobile modifiers apply to the next keystroke from a soft or hardware keyboard.
@@ -477,8 +511,27 @@ export class RexTerminalElement extends BaseElement {
     const dataSub = term.onData((data) => {
       if (isTerminalReply(data)) return;
 
+      // No keystroke in it: a composition flushed empty on a blur must not spend an armed modifier on nothing.
+      if (data === "") return;
+
       // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
       this.#stopThrow();
+
+      // A chord completed by text alone, as the iPhone may send it -- the press that went with it may never have
+      // reached a handler: the row's Control armed, and its Shift either armed or arrived as an uppercase letter
+      // from the glass keyboard's own Shift, or its Enter after a Shift the text cannot show. The same chord a
+      // press would have made, answered here instead of sent to the shell.
+      if (this.#armed.ctrl && !this.#armed.alt && data.length === 1) {
+        const code = data === "\r" || data === "\n" ? "Enter" : keyCodeForChar(data);
+        const shifted = this.#armed.shift || isUppercaseLetter(data);
+
+        if (shifted && code !== null && isKeymapCode(code)) {
+          this.disarm();
+          this.#emit("rex-keymap", { code });
+
+          return;
+        }
+      }
 
       // If mobile sticky modifiers are armed and a soft keyboard emitted a single character via IME,
       // route it as a modified Rex key event so Ctrl+C / Alt+B work from iOS & Android keyboards.
@@ -958,6 +1011,28 @@ function keyCodeForChar(char) {
   if (/^[0-9]$/.test(char)) return `Digit${char}`;
 
   return null;
+}
+
+/**
+ * The codes a Control+Shift chord answers for, as the page's listener on the document has them: Enter to zoom,
+ * O to split right, and E to split below.
+ */
+function isKeymapCode(code) {
+  return code === "Enter" || code === "NumpadEnter" || code === "KeyO" || code === "KeyE";
+}
+
+/**
+ * A letter that arrived uppercase. On a glass keyboard that is its Shift talking -- iOS announces no shift flag
+ * for it -- and a capital held down under the hands looks the same, which is accepted: either way an uppercase
+ * letter under an armed Control is the chord's Shift by every word the press itself can give.
+ */
+function isUppercaseLetter(key) {
+  return (
+    typeof key === "string" &&
+    key.length === 1 &&
+    key.toUpperCase() === key &&
+    key.toLowerCase() !== key
+  );
 }
 
 if (typeof customElements !== "undefined" && !customElements.get("rex-terminal")) {

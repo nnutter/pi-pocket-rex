@@ -33,14 +33,17 @@ const ESC_ICON = "M12 5a7 7 0 1 1-7 7M12 12L6 6M10 6H6v4";
 /** The Tab symbol (⇥), as a 24×24 stroked path. */
 const TAB_ICON = "M4 12h12M11.5 7.5L16 12l-4.5 4.5M20 6v12";
 
+/** The Control chevron (⌃), as a 24×24 stroked path: a chevron round at its point and at its ends, with no box around it. */
+const CONTROL_ICON = "M5 15.5l7-7 7 7";
+
 const KEY_ICONS = {
   Escape: ESC_ICON,
   Tab: TAB_ICON,
 };
 
 /**
- * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
- * Escape, Tab, sticky modifiers (combinable), paging, and shell symbols.
+ * The keys of the row above a phone or tablet's keyboard, after Paste, in the order they stand:
+ * Escape, Tab, Alt, Shift, and the shell symbols.
  * `[label, key, character?]`.
  */
 const KEYS = [
@@ -48,19 +51,12 @@ const KEYS = [
   ["Tab", "Tab"],
   ["⌥", "Alt"],
   ["⇧", "Shift"],
-  ["Home", "Home"],
-  ["End", "End"],
-  ["PgUp", "PageUp"],
-  ["PgDn", "PageDown"],
-  ["/", "Slash", "/"],
-  ["|", "Backslash", "|"],
-  ["~", "Backquote", "~"],
   ["-", "Minus", "-"],
   ["_", "Minus", "_"],
+  ["/", "Slash", "/"],
+  ["~", "Backquote", "~"],
+  ["|", "Backslash", "|"],
   ["`", "Backquote", "`"],
-  ["{", "BracketLeft", "{"],
-  ["}", "BracketRight", "}"],
-  ["*", "Digit8", "*"],
 ];
 
 /** How a shell ended, as one value to compare: the code and the signal, whichever said so. */
@@ -187,8 +183,10 @@ function useSoftKeyboard(pocket) {
 
     /*
      * Chrome on Android says where the keyboard is -- a floating one is a rect of its own -- and says when it has
-     * gone. It does not say which kind of keyboard it is, so a press that names its own key takes the row away
-     * again: that is a keyboard under a person's hands, and it has the keys that the row would give.
+     * gone. It does not say which kind of keyboard it is, and neither does a press: the iPhone's glass keys arrive
+     * naming their character and a code, like a keyboard under a person's hands. So a press never puts the row
+     * away; when the keyboard has gone, the geometry is the word, and until then the person's tap on the bar's
+     * button is.
      */
     const board = globalThis.navigator?.virtualKeyboard;
     const onGeometry = () => {
@@ -214,13 +212,6 @@ function useSoftKeyboard(pocket) {
     };
   }, []);
 
-  /** Puts the row away because a person did, or because a keyboard under their hands has the keys that it would give. */
-  const away = () => {
-    screen.current = false;
-    wasUp.current = false;
-    setUp(false);
-  };
-
   /**
    * Brings the row up for a key that only a keyboard on the screen could have sent.
    *
@@ -233,7 +224,7 @@ function useSoftKeyboard(pocket) {
     setUp(true);
   };
 
-  return [up, away, raise];
+  return [up, raise];
 }
 
 /**
@@ -300,7 +291,7 @@ function SplitLeaf({
   onLayoutChange,
   onRefresh,
   onSoftKey,
-  onHardKey,
+  onKeymap,
 }) {
   const { html, useEffect, useRef, useState } = pocket;
   const box = useRef(null);
@@ -331,7 +322,7 @@ function SplitLeaf({
       },
       onActivate: () => onActivate?.(block, view),
       onSoftKey: () => onSoftKey?.(),
-      onHardKey: () => onHardKey?.(),
+      onKeymap: (detail) => onKeymap?.(detail),
       target: () => ({ host: hostKey, session: sessionId, block }),
       forgetTarget: () => {},
     });
@@ -404,7 +395,7 @@ function SplitTree({
   onLayoutChange,
   onRefresh,
   onSoftKey,
-  onHardKey,
+  onKeymap,
 }) {
   const { html } = pocket;
 
@@ -425,7 +416,7 @@ function SplitTree({
       onLayoutChange=${onLayoutChange}
       onRefresh=${onRefresh}
       onSoftKey=${onSoftKey}
-      onHardKey=${onHardKey}
+      onKeymap=${onKeymap}
     />`;
   }
 
@@ -448,7 +439,7 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
-        onHardKey=${onHardKey}
+        onKeymap=${onKeymap}
       />
     </div>
     <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
@@ -465,7 +456,7 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
-        onHardKey=${onHardKey}
+        onKeymap=${onKeymap}
       />
     </div>
   </div>`;
@@ -552,6 +543,7 @@ function ArrowPadKey({ pocket, onPress, onKeep }) {
     aria-label="Move cursor"
     title="Hold and drag to move the cursor"
     onPointerDown=${onPointerDown}
+    onTouchStart=${onClick}
     onPointerMove=${onPointerMove}
     onPointerUp=${finish}
     onPointerCancel=${finish}
@@ -590,7 +582,7 @@ function TerminalPage({
 
   const [state, setState] = useState({});
   const [dismissed, setDismissed] = useState(null);
-  const [keyboard, putRowAway, raiseRow] = useSoftKeyboard(pocket);
+  const [keyboard, raiseRow] = useSoftKeyboard(pocket);
   const root = useRef(null);
   const box = useRef(null);
 
@@ -738,6 +730,57 @@ function TerminalPage({
     }
   };
 
+  // The bar's buttons, by key: Control+Shift+Enter zooms the shown pane (and puts it back), Control+Shift+O splits
+  // it to the right, and Control+Shift+E splits it below -- held on a keyboard under the hands, or armed from
+  // the row and completed by the next key, which the terminal reports here. A ref, so the listeners always act
+  // on the page as it stands now, as with closeNow above.
+  const shortcutNow = useRef(null);
+
+  shortcutNow.current = (code) => {
+    if (switcherOpen) return;
+
+    if (code === "Enter" || code === "NumpadEnter") {
+      if (hasSplits) toggleZoom();
+    } else if (code === "KeyO") {
+      newPaneRight();
+    } else if (code === "KeyE") {
+      newPaneBelow();
+    }
+  };
+
+  useEffect(() => {
+    // In capture, before the terminal's own handler: the shell never sees these keys. By code, not by character,
+    // so the layout under a person's hands does not move them. A held chord repeats its press, and a press held is
+    // still one press: the repeats are swallowed without acting.
+    const onKey = (event) => {
+      if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+
+      let action = null;
+
+      if (event.code === "Enter" || event.code === "NumpadEnter") action = "zoom";
+      else if (event.code === "KeyO") action = "split-right";
+      else if (event.code === "KeyE") action = "split-below";
+
+      if (action === null) return;
+
+      const target = event.target;
+      const inTerminal =
+        target === document.body ||
+        (target instanceof Element && target.classList.contains("gt-input"));
+
+      if (!inTerminal) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (!event.repeat) shortcutNow.current?.(event.code);
+    };
+
+    document.addEventListener("keydown", onKey, true);
+
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
   const handleLeafLayoutChange = (next) => {
     setState((prev) => ({
       ...prev,
@@ -806,7 +849,7 @@ function TerminalPage({
         if (!splitNow.current) void made.current?.switchPane(left[0].block);
       },
       onSoftKey: () => raiseRow(),
-      onHardKey: () => putRowAway(),
+      onKeymap: (detail) => shortcutNow.current?.(detail?.code),
       keyboardUp: () => keyboardRef.current,
       target: () => (ownFirst.current ? ownTarget() : target()),
       forgetTarget: () => forgetTarget(),
@@ -834,7 +877,9 @@ function TerminalPage({
    * A browser moves the focus to the button that is tapped, and a system that has the keyboard takes the keyboard
    * away with the focus. So the tap's own action is stopped, on the touch as well as on the press -- which also stops
    * the click that would have come after it -- and the keys are asked back inside the tap, the one moment when a page
-   * may ask for them.
+   * may ask for them. WebKit moves the focus on the touch itself, which stopping the press does not reach, so the
+   * touch is stopped too -- at its start on a button that stands alone, and at its end in the band that scrolls
+   * sideways, where stopping its start would stop the scroll that begins on a key.
    *
    * The stopping is why the action runs on whichever of the press and the click comes first, once: a tap sends both,
    * and a key of a keyboard that a person pressed sends only the click.
@@ -868,13 +913,13 @@ function TerminalPage({
       ${shapes.map((shape) => html`<path d=${shape} />`)}
     </svg>`;
 
-  /** A 24 by 24 stroked icon for a key in the mobile accessory toolbar. */
-  const keyIcon = (path) =>
+  /** A 24 by 24 stroked icon for a key in the mobile accessory toolbar, its stroke `width` units wide: 1.8 unless a key needs a bolder line. */
+  const keyIcon = (path, width = 1.8) =>
     html`<svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="1.8"
+      stroke-width=${width}
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"
@@ -918,6 +963,8 @@ function TerminalPage({
       title=${title}
       aria-label=${title === "" ? undefined : title}
       onPointerDown=${go}
+      onMouseDown=${keep}
+      onTouchStart=${keep}
       onClick=${go}
     >
       ${label}
@@ -965,18 +1012,16 @@ function TerminalPage({
     </span>`;
   };
 
-  // The round Control of the row, and the round key that puts the keyboard away, which asks for nothing back.
+  // The round Control of the row, which asks for nothing back.
   const ctrl = arm("ctrl");
 
-  const away = (event) => {
-    keep(event);
-    view()?.blur();
-    putRowAway();
-  };
-
   const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-  const [showTouchBar, setShowTouchBar] = useState(false);
-  const showAccessory = keyboard || showTouchBar;
+  // Whether the row shows: what a person taps in the bar stands until they tap it again, and until then the keyboard
+  // that the page believes is up decides. Belief is a guess -- a floating keyboard makes no room in the window, and
+  // a phone keyboard's coming and going can drop it mid-typing -- so one tap on the bar's keyboard button pins the
+  // row either way, against the keyboard coming or going after it.
+  const [barChoice, setBarChoice] = useState(null);
+  const showAccessory = barChoice ?? keyboard;
   const pasteClip = once(() => void view()?.pasteFromClipboard());
 
   const statusClass = state.connecting
@@ -1030,7 +1075,10 @@ function TerminalPage({
     if (showsRow(closed)) switchToTarget();
   };
 
-  return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
+  return html`<div
+    class="gt-page ${showAccessory ? "has-accessory" : ""} ${keyboard ? "has-keyboard" : ""}"
+    ref=${root}
+  >
     <div class="gt-bar">
       <div class="gt-actions">
         ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
@@ -1067,15 +1115,7 @@ function TerminalPage({
             ? button(
                 html`<${pocket.Icon} path=${KEYBOARD} size=${16} />`,
                 showAccessory ? "Hide key bar" : "Show key bar",
-                () => {
-                  if (keyboard) {
-                    view()?.blur();
-                    putRowAway();
-                    setShowTouchBar(false);
-                  } else {
-                    setShowTouchBar((prev) => !prev);
-                  }
-                },
+                () => setBarChoice(!showAccessory),
                 `gt-kb-toggle ${showAccessory ? "is-active" : ""}`,
               )
             : null
@@ -1118,7 +1158,7 @@ function TerminalPage({
               onLayoutChange=${handleLeafLayoutChange}
               onRefresh=${() => void made.current?.refreshPanes()}
               onSoftKey=${raiseRow}
-              onHardKey=${putRowAway}
+              onKeymap=${(detail) => shortcutNow.current?.(detail?.code)}
             />`
           : null
       }
@@ -1191,9 +1231,11 @@ function TerminalPage({
               aria-label="Control"
               title="Control, for the next key"
               onPointerDown=${ctrl}
+              onMouseDown=${keep}
+              onTouchStart=${keep}
               onClick=${ctrl}
             >
-              ⌃
+              ${keyIcon(CONTROL_ICON, 2.5)}
             </button>
             <div class="gt-keyrow">
               <button
@@ -1201,21 +1243,25 @@ function TerminalPage({
                 aria-label="Paste"
                 title="Paste from clipboard"
                 onPointerDown=${pasteClip}
+                onMouseDown=${keep}
+                onTouchEnd=${keep}
                 onClick=${pasteClip}
               >
                 ${keyIcon(PASTE_ICON)}
               </button>
               ${KEYS.map(([label, key, text]) => {
                 const run =
-                  key === "Shift" || key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
+                  key === "Alt" || key === "Shift" ? arm(key.toLowerCase()) : press(key, text);
                 const glyph = KEY_ICONS[key];
 
                 return html`<button
-                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
-                  aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
+                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && (key === "Alt" || key === "Shift") ? "gt-key-on" : ""}"
+                  aria-pressed=${key === "Alt" || key === "Shift" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
                   aria-label=${glyph ? label : undefined}
                   title=${label}
                   onPointerDown=${run}
+                  onMouseDown=${keep}
+                  onTouchEnd=${keep}
                   onClick=${run}
                 >
                   ${glyph ? keyIcon(glyph) : label}
@@ -1230,21 +1276,6 @@ function TerminalPage({
                 view()?.focus();
               }}
             />
-            <button
-              class="gt-key gt-round"
-              aria-label="Put the keyboard away"
-              title="Put the keyboard away"
-              onPointerDown=${(event) => {
-                setShowTouchBar(false);
-                away(event);
-              }}
-              onClick=${(event) => {
-                setShowTouchBar(false);
-                away(event);
-              }}
-            >
-              <${pocket.Icon} path=${KEYBOARD} size=${18} />
-            </button>
           </div>`
         : null
     }

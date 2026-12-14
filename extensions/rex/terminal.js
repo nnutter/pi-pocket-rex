@@ -320,11 +320,11 @@ export class TerminalView {
 
   #onActivate;
   #onSoftKey;
-  #onHardKey;
+  #onKeymap;
 
   constructor(
     pocket,
-    { container, onState, onEnded, onActivate, onSoftKey, onHardKey, target, forgetTarget },
+    { container, onState, onEnded, onActivate, onSoftKey, onKeymap, target, forgetTarget },
   ) {
     this.#pocket = pocket;
     this.#container = container;
@@ -332,7 +332,7 @@ export class TerminalView {
     this.#onEnded = onEnded ?? null;
     this.#onActivate = onActivate ?? null;
     this.#onSoftKey = onSoftKey ?? null;
-    this.#onHardKey = onHardKey ?? null;
+    this.#onKeymap = onKeymap ?? null;
     this.#target = target ?? (() => ({}));
     this.#forgetTarget = forgetTarget ?? (() => {});
     this.#font = Number(globalThis.localStorage?.getItem("x.rex.font")) || 13;
@@ -394,7 +394,11 @@ export class TerminalView {
 
       if (!inside) {
         clearTimeout(this.#grabTimer);
-        if (Date.now() < this.#keepUntil) {
+        // Back inside this same breath first: a focus asked for in a timer after the blur is one no keyboard
+        // answers, and the keyboard is gone by then. The timer stays for a browser that ignores a focus asked
+        // for during the blur itself.
+        if (!this.#destroyed && Date.now() < this.#keepUntil && !el.hasFocus()) {
+          el.focus();
           this.#grabTimer = setTimeout(() => {
             if (!this.#destroyed && Date.now() < this.#keepUntil && !el.hasFocus()) {
               el.focus();
@@ -421,9 +425,9 @@ export class TerminalView {
       this.#onSoftKey?.();
     });
 
-    // A key that a keyboard under a person's hands sent, which says that the row of keys is not wanted.
-    on("rex-hard-key", () => {
-      this.#onHardKey?.();
+    // A Control+Shift chord completed with the row's armed modifiers: the code is the page's to answer.
+    on("rex-keymap", (event) => {
+      this.#onKeymap?.(event.detail ?? {});
     });
 
     on("rex-clipboard-write", (event) => {

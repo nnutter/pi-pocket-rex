@@ -136,17 +136,23 @@ In Menu → Extensions: the socket of this machine's Rex server, and the other m
 | Key | What it does |
 | --- | --- |
 | `Control+Backquote` | opens the terminal, or puts it away |
+| `Control+Shift+Enter` | zooms the shown pane, or puts it back |
+| `Control+Shift+O` | splits the pane to the right (a vertical split) |
+| `Control+Shift+E` | splits the pane below (a horizontal split) |
+
+On a phone, the row's Control and Shift held together do the same, and each may now come from a different place -- the row's Control with the glass keyboard's Shift, its letter arriving uppercase, included: type the letter, or Enter, and the chord fires instead of the key going to the shell.
 
 Keys go to Rex as `block.event`, which is the event that a block takes, so the terminal in Pi Pocket and the terminal in
 Rex are one program.
 Rex encodes them with the modes that the running program set, so `<C-a>`, Alt keys, and the arrows are what the program asked for.
 Command belongs to Pi Pocket on an Apple keyboard; Control is the shell's everywhere.
 
-A soft keyboard has no Escape and no Control, so the panel puts a row above it: a round Control, a band of keys that scrolls sideways, a round arrow-movement pad (hold and drag to step the cursor, or drag farther to repeat while held), and a round button that puts the keyboard away.
+A soft keyboard has no Escape and no Control, so the panel puts a row above it: a round Control, a band of keys that scrolls sideways, and a round arrow-movement pad (hold and drag to step the cursor, or drag farther to repeat while held).
 Tapping a modifier arms it for the next key, whether that is one of the row's or a letter of the keyboard below.
-The row waits for a keyboard that is on the screen, which the page knows three ways: a window that a keyboard made shorter, the geometry that Chrome on Android reports for one (a floating keyboard has a rect of its own), and the focus of the terminal's own field in a window that a keyboard left as tall as it was, which is what a keyboard that floats over the window does.
-A keyboard under a person's hands names the key that it presses; one on the screen names nothing (Android's announces each key as `keyCode` 229) or sends only the text.
-So a row that a keyboard on the screen raised goes when a named press comes, when the focus does, when Chrome says that the keyboard has gone, or when a person presses its button.
+The keyboard button in the panel's bar shows the row and hides it, and either choice stands until it is tapped again, whatever the page believes about the keyboard -- a floating keyboard, or a phone's that covers the window, can make that belief wrong, and the tap is then the only word that counts.
+Until a person taps it, the row waits for a keyboard that is on the screen, which the page knows three ways: a window that a keyboard made shorter, the geometry that Chrome on Android reports for one (a floating keyboard has a rect of its own), and the focus of the terminal's own field in a window that a keyboard left as tall as it was, which is what a keyboard that floats over the window does.
+A press alone never puts the row away: a keyboard under a person's hands names its key and where it sits, but the iPhone's glass keys arrive naming their character and a code alike, so the two cannot be told apart by their presses.
+So a row that a keyboard on the screen raised goes when the focus does or when Chrome says that the keyboard has gone -- unless the person has tapped the keyboard button in the panel's bar, in which case their choice stands.
 
 iOS covers the window with its keyboard instead of giving it room, so a screen as tall as the window would keep the line
 being typed behind the keyboard.

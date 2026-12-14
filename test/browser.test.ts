@@ -551,11 +551,24 @@ describe("Control and the keys of the row", () => {
 
     try {
       await keyboardUp(page);
-      await tapKey(page, "⌃");
+      await tapKey(page, "Control");
 
       expect(await rowShown(page)).toBe(true);
       expect(await armed(page)).toBe(true);
       expect(await focusedThing(page)).toBe("gt-input");
+
+      // WebKit moves the focus on the touch itself, which stopping the press does not reach: the round key stops
+      // its touch too, which this browser reports back as a touch whose default was prevented.
+      const touchStopped = await page.evaluate(() => {
+        const key = document.querySelector(".gt-key.gt-round") as HTMLButtonElement;
+        const touch = new TouchEvent("touchstart", { bubbles: true, cancelable: true });
+
+        key.dispatchEvent(touch);
+
+        return touch.defaultPrevented;
+      });
+
+      expect(touchStopped).toBe(true);
 
       await freshPrompt(page);
     } finally {
@@ -568,7 +581,7 @@ describe("Control and the keys of the row", () => {
 
     try {
       await keyboardUp(page);
-      await tapKey(page, "⌃");
+      await tapKey(page, "Control");
 
       const sent = await page.evaluate(async () => {
         const seen: unknown[] = [];
@@ -608,7 +621,7 @@ describe("Control and the keys of the row", () => {
     try {
       await keyboardUp(page);
 
-      for (const label of ["Esc", "Tab", "Home", "/"]) {
+      for (const label of ["Esc", "Tab", "-", "/"]) {
         await tapKey(page, label);
 
         expect(await focusedThing(page)).toBe("gt-input");
@@ -621,19 +634,87 @@ describe("Control and the keys of the row", () => {
     }
   }, 30_000);
 
-  test("the key that puts the keyboard away puts it away, and it stays away", async () => {
+  test("the band stands Paste, Escape, Tab, Alt, Shift, and the symbols, in that order", async () => {
     const page = await openPhone();
 
     try {
       await keyboardUp(page);
 
-      const away = await page.$$(".gt-key.gt-round");
+      const labels = await page.$$eval(".gt-keyrow .gt-key", (keys) =>
+        keys.map((key) => key.textContent?.trim() || key.getAttribute("aria-label") || ""),
+      );
 
-      await away.at(-1)!.tap();
-      await settle(page, 600);
+      expect(labels).toEqual(["Paste", "Esc", "Tab", "⌥", "⇧", "-", "_", "/", "~", "|", "`"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the toolbar's keyboard button decides the row, and the keyboard coming and going does not undo it", async () => {
+    const page = await openPhone();
+
+    try {
+      // The keyboard is up, and the row followed it up.
+      await keyboardUp(page);
+
+      expect(await rowShown(page)).toBe(true);
+
+      // One tap hides the row -- and nothing else: the keyboard and the typing stay.
+      await tap(page, ".gt-kb-toggle");
+      await settle(page, 400);
 
       expect(await rowShown(page)).toBe(false);
-      expect(await focusedThing(page)).not.toBe("gt-input");
+      expect(await focusedThing(page)).toBe("gt-input");
+
+      // The keyboard going away and coming back does not bring the row back.
+      await keyboardDown(page);
+      await keyboardUp(page);
+
+      expect(await rowShown(page)).toBe(false);
+
+      // One more tap shows it again, and the keyboard going away does not hide it either.
+      await tap(page, ".gt-kb-toggle");
+      await settle(page, 400);
+      await keyboardDown(page);
+
+      expect(await rowShown(page)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a letter typed on the phone's keyboard keeps the row up", async () => {
+    const page = await openPhone();
+
+    try {
+      await keyboardUp(page);
+
+      expect(await rowShown(page)).toBe(true);
+
+      // As the iPhone's keyboard sends a letter, WebKit-fashion: a press that names the character and gives it a
+      // code, like a keyboard under a person's hands, then the text itself. The row stays: a press alone never
+      // puts it away, because the two kinds cannot be told apart by their presses.
+      await page.evaluate(() => {
+        const input = document.querySelector(".gt-input") as HTMLTextAreaElement;
+
+        input.focus();
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "a",
+            code: "KeyA",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        input.value = "a";
+        input.dispatchEvent(
+          new InputEvent("input", { data: "a", inputType: "insertText", bubbles: true }),
+        );
+      });
+      await settle(page, 400);
+
+      expect(await rowShown(page)).toBe(true);
+      await freshPrompt(page);
     } finally {
       await page.close();
     }
@@ -1422,7 +1503,7 @@ describe("the wheel of a laptop", () => {
 describe("the row's modifiers", () => {
   /**
    * The row's Control, Shift, and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
-   * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and ⌃ then `c`
+   * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and Control then `c`
    * sent a plain `c` -- the interrupt that a phone has no other way to send.
    */
   test("go with the letters that the soft keyboard types", async () => {
@@ -1437,7 +1518,7 @@ describe("the row's modifiers", () => {
       await settle(page, 900);
 
       for (const [modifier, letter] of [
-        ["⌃", "g"],
+        ["Control", "g"],
         ["⇧", "a"],
         ["⌥", "b"],
       ] as const) {

@@ -610,8 +610,9 @@
 }
 
 /*
- * The row above a phone's keyboard: the keys that a soft keyboard has not got. It shows only while that keyboard is up,
- * since with a keyboard of its own, the person has every key already.
+ * The row above a phone's keyboard: the keys that a soft keyboard has not got. It follows that keyboard while it is
+ * up, until the person decides otherwise from the bar's keyboard button: with a keyboard of its own, the person has
+ * every key already, and the button stands until they tap it again.
  */
 .gt-keys {
     display: flex;
@@ -619,6 +620,16 @@
     gap: 8px;
     flex: none;
     padding: 4px 0 env(safe-area-inset-bottom, 0px);
+}
+
+/*
+ * With a soft keyboard up, the safe-area inset is already spent below this page: the keyboard's own bar stands there,
+ * and iOS keeps reporting the inset while the keyboard is up, so counting it here as well would double it -- the home
+ * indicator's space again, between these keys and that bar. Dropping it leaves the gap below the row to that bar's own
+ * spacing, the same as the gap the page keeps between the screen's border and the row.
+ */
+.gt-page.has-keyboard .gt-keys {
+    padding-bottom: 0;
 }
 
 .gt-key {
