@@ -678,14 +678,20 @@ describe("Control and the keys of the row", () => {
 
       expect(await rowShown(page)).toBe(true);
 
-      // As the iPhone's keyboard sends a letter: a press that names the character and gives no code for where it
-      // sat, then the text itself. A keyboard under a person's hands gives a code, and puts the row away.
+      // As the iPhone's keyboard sends a letter, WebKit-fashion: a press that names the character and gives it a
+      // code, like a keyboard under a person's hands, then the text itself. The row stays: a press alone never
+      // puts it away, because the two kinds cannot be told apart by their presses.
       await page.evaluate(() => {
         const input = document.querySelector(".gt-input") as HTMLTextAreaElement;
 
         input.focus();
         input.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }),
+          new KeyboardEvent("keydown", {
+            key: "a",
+            code: "KeyA",
+            bubbles: true,
+            cancelable: true,
+          }),
         );
         input.value = "a";
         input.dispatchEvent(

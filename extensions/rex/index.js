@@ -182,8 +182,10 @@ function useSoftKeyboard(pocket) {
 
     /*
      * Chrome on Android says where the keyboard is -- a floating one is a rect of its own -- and says when it has
-     * gone. It does not say which kind of keyboard it is, so a press that names its own key takes the row away
-     * again: that is a keyboard under a person's hands, and it has the keys that the row would give.
+     * gone. It does not say which kind of keyboard it is, and neither does a press: the iPhone's glass keys arrive
+     * naming their character and a code, like a keyboard under a person's hands. So a press never puts the row
+     * away; when the keyboard has gone, the geometry is the word, and until then the person's tap on the bar's
+     * button is.
      */
     const board = globalThis.navigator?.virtualKeyboard;
     const onGeometry = () => {
@@ -209,13 +211,6 @@ function useSoftKeyboard(pocket) {
     };
   }, []);
 
-  /** Puts the row away because a person did, or because a keyboard under their hands has the keys that it would give. */
-  const away = () => {
-    screen.current = false;
-    wasUp.current = false;
-    setUp(false);
-  };
-
   /**
    * Brings the row up for a key that only a keyboard on the screen could have sent.
    *
@@ -228,7 +223,7 @@ function useSoftKeyboard(pocket) {
     setUp(true);
   };
 
-  return [up, away, raise];
+  return [up, raise];
 }
 
 /**
@@ -295,7 +290,6 @@ function SplitLeaf({
   onLayoutChange,
   onRefresh,
   onSoftKey,
-  onHardKey,
 }) {
   const { html, useEffect, useRef, useState } = pocket;
   const box = useRef(null);
@@ -326,7 +320,6 @@ function SplitLeaf({
       },
       onActivate: () => onActivate?.(block, view),
       onSoftKey: () => onSoftKey?.(),
-      onHardKey: () => onHardKey?.(),
       target: () => ({ host: hostKey, session: sessionId, block }),
       forgetTarget: () => {},
     });
@@ -399,7 +392,6 @@ function SplitTree({
   onLayoutChange,
   onRefresh,
   onSoftKey,
-  onHardKey,
 }) {
   const { html } = pocket;
 
@@ -420,7 +412,6 @@ function SplitTree({
       onLayoutChange=${onLayoutChange}
       onRefresh=${onRefresh}
       onSoftKey=${onSoftKey}
-      onHardKey=${onHardKey}
     />`;
   }
 
@@ -443,7 +434,6 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
-        onHardKey=${onHardKey}
       />
     </div>
     <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
@@ -460,7 +450,6 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
-        onHardKey=${onHardKey}
       />
     </div>
   </div>`;
@@ -585,7 +574,7 @@ function TerminalPage({
 
   const [state, setState] = useState({});
   const [dismissed, setDismissed] = useState(null);
-  const [keyboard, putRowAway, raiseRow] = useSoftKeyboard(pocket);
+  const [keyboard, raiseRow] = useSoftKeyboard(pocket);
   const root = useRef(null);
   const box = useRef(null);
 
@@ -801,7 +790,6 @@ function TerminalPage({
         if (!splitNow.current) void made.current?.switchPane(left[0].block);
       },
       onSoftKey: () => raiseRow(),
-      onHardKey: () => putRowAway(),
       keyboardUp: () => keyboardRef.current,
       target: () => (ownFirst.current ? ownTarget() : target()),
       forgetTarget: () => forgetTarget(),
@@ -1106,7 +1094,6 @@ function TerminalPage({
               onLayoutChange=${handleLeafLayoutChange}
               onRefresh=${() => void made.current?.refreshPanes()}
               onSoftKey=${raiseRow}
-              onHardKey=${putRowAway}
             />`
           : null
       }

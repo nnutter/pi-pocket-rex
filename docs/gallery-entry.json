@@ -34,18 +34,18 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "c32f0efe36d193d032285768eb8953360b24492d8caceba63f761b493a148292",
-            "size": 52327
+            "sha256": "7704c029ea06be2bab47f62953197d057e39e713524388ff964e11782f435aae",
+            "size": 51999
         },
         {
             "name": "rex/rex-terminal.js",
-            "sha256": "150dafba2c29fc9d491ae9d01cbbae5271273e3059a64942234fe44b977901be",
-            "size": 29345
+            "sha256": "ad59520824c56b96173a260c1d635ca9ed3a7e051856811c465c1ddc4a84acf9",
+            "size": 29519
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "e58c8f5f61f00032780057b9be0d76a79050cfea8aa9dddfcedaf3929aa4a2f5",
-            "size": 30024
+            "sha256": "9e5da3e7f6e58f1e85e7caffef6f7d987e99ca7f0e50eb43c7b0a6b88844a218",
+            "size": 29786
         },
         {
             "name": "rex/picker.js",

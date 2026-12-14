@@ -415,8 +415,10 @@ export class RexTerminalElement extends BaseElement {
       /*
        * A press that names its own key and says where it sits is a keyboard under a person's hands. A keyboard on
        * the screen does not say where its keys sit: Android announces each one as an unnamed press (keyCode 229, no
-       * code), the iPhone names the character but gives no code either, and some send only the text, with no press
-       * at all. Only the first kind says that the shell's own row of keys is not wanted.
+       * code), and some send only the text, with no press at all. The iPhone's glass keys are the exception that
+       * defeats the distinction -- WebKit gives them a character and a code alike -- so this only marks the text
+       * that follows as this press's own, and never decides the row by itself: the page does that from focus,
+       * geometry, and the person's tap.
        */
       if (
         event.type === "keydown" &&
