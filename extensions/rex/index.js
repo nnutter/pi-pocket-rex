@@ -722,6 +722,56 @@ function TerminalPage({
     }
   };
 
+  // The bar's buttons, by key: Control+Shift+Enter zooms the shown pane (and puts it back), Control+Shift+O splits
+  // it to the right, and Control+Shift+E splits it below. A ref, so the one listener below always acts on the page
+  // as it stands now, as with closeNow above.
+  const shortcutNow = useRef(null);
+
+  shortcutNow.current = (action) => {
+    if (switcherOpen) return;
+
+    if (action === "zoom") {
+      if (hasSplits) toggleZoom();
+    } else if (action === "split-right") {
+      newPaneRight();
+    } else if (action === "split-below") {
+      newPaneBelow();
+    }
+  };
+
+  useEffect(() => {
+    // In capture, before the terminal's own handler: the shell never sees these keys. By code, not by character,
+    // so the layout under a person's hands does not move them. A held chord repeats its press, and a press held is
+    // still one press: the repeats are swallowed without acting.
+    const onKey = (event) => {
+      if (!event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey) return;
+
+      let action = null;
+
+      if (event.code === "Enter" || event.code === "NumpadEnter") action = "zoom";
+      else if (event.code === "KeyO") action = "split-right";
+      else if (event.code === "KeyE") action = "split-below";
+
+      if (action === null) return;
+
+      const target = event.target;
+      const inTerminal =
+        target === document.body ||
+        (target instanceof Element && target.classList.contains("gt-input"));
+
+      if (!inTerminal) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (!event.repeat) shortcutNow.current?.(action);
+    };
+
+    document.addEventListener("keydown", onKey, true);
+
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
+
   const handleLeafLayoutChange = (next) => {
     setState((prev) => ({
       ...prev,

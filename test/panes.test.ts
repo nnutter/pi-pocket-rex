@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type KeyInput, type Page } from "puppeteer-core";
 
 const ROOT = join(import.meta.dir, "..");
 const FIRST_PORT = Number(process.env.REX_PANES_PORT ?? 4731);
@@ -115,6 +115,15 @@ async function split(page: Page): Promise<void> {
   await settle(2500);
 }
 
+/** A Control+Shift chord, held and pressed together. */
+async function chord(page: Page, code: KeyInput): Promise<void> {
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.press(code);
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+}
+
 beforeAll(async () => {
   browser = await puppeteer.launch({
     executablePath: chromePath(),
@@ -184,6 +193,35 @@ describe("a pane of a window that holds another", () => {
 
       after = await shown(page);
       expect(after.open).toBe(false);
+    });
+  }, 40_000);
+
+  test("Control+Shift+O and Control+Shift+E split the pane, and Control+Shift+Enter zooms it", async () => {
+    await withPreview(async (page) => {
+      await page.click(".gt-view");
+      await settle(300);
+
+      await chord(page, "KeyO");
+      await settle(2500);
+
+      expect((await shown(page)).leaves.length).toBe(2);
+
+      await chord(page, "KeyE");
+      await settle(2500);
+
+      expect((await shown(page)).leaves.length).toBe(3);
+
+      await chord(page, "Enter");
+      await settle(2500);
+
+      const zoomed = await shown(page);
+      expect(zoomed.leaves.length).toBe(0);
+      expect(zoomed.strip.filter(Boolean)).toHaveLength(1);
+
+      await chord(page, "Enter");
+      await settle(2500);
+
+      expect((await shown(page)).leaves.length).toBe(3);
     });
   }, 40_000);
 });

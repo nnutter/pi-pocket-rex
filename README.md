@@ -136,6 +136,9 @@ In Menu → Extensions: the socket of this machine's Rex server, and the other m
 | Key | What it does |
 | --- | --- |
 | `Control+Backquote` | opens the terminal, or puts it away |
+| `Control+Shift+Enter` | zooms the shown pane, or puts it back |
+| `Control+Shift+O` | splits the pane to the right (a vertical split) |
+| `Control+Shift+E` | splits the pane below (a horizontal split) |
 
 Keys go to Rex as `block.event`, which is the event that a block takes, so the terminal in Pi Pocket and the terminal in
 Rex are one program.
