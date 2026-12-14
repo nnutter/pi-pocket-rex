@@ -69,16 +69,12 @@ describe("the room that the window leaves the page", () => {
 
 describe("a tablet keyboard that the viewport never heard of", () => {
   test("is allowed for portrait and landscape, at the upper end", () => {
-    expect(tabletKeyboardHeight({ width: 820, height: 1180, fine: false })).toBe(430);
-    expect(tabletKeyboardHeight({ width: 1180, height: 820, fine: false })).toBe(360);
+    expect(tabletKeyboardHeight({ width: 820, height: 1180 })).toBe(400);
+    expect(tabletKeyboardHeight({ width: 1180, height: 820 })).toBe(360);
   });
 
   test("is nothing on a phone, whose keyboard shrinks the viewport itself", () => {
-    expect(tabletKeyboardHeight({ width: 390, height: 844, fine: false })).toBe(0);
-  });
-
-  test("is nothing with a fine pointer, whose keyboard is the shortcut bar", () => {
-    expect(tabletKeyboardHeight({ width: 820, height: 1180, fine: true })).toBe(0);
+    expect(tabletKeyboardHeight({ width: 390, height: 844 })).toBe(0);
   });
 });
 

@@ -271,14 +271,13 @@ function useVisibleRoom(pocket, root, keyboard) {
 
       if (height !== null && keyboard) {
         const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
-        const occluded =
-          board > 0
-            ? board
-            : tabletKeyboardHeight({
-                width: globalThis.screen?.width ?? 0,
-                height: globalThis.screen?.height ?? 0,
-                fine: globalThis.matchMedia?.("(any-pointer: fine)").matches === true,
-              });
+        const occluded = Math.max(
+          board,
+          tabletKeyboardHeight({
+            width: globalThis.screen?.width ?? 0,
+            height: globalThis.screen?.height ?? 0,
+          }),
+        );
         const measured = Math.max(0, bottom - (view.offsetTop + view.height));
         const allowed = Math.max(0, bottom - top - Math.max(measured, occluded));
 

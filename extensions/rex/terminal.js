@@ -38,17 +38,17 @@ export function roomHeight(box, view) {
 
 /**
  * How tall a tablet's docked on-screen keyboard covers, the upper end of it with its predictive bar, by the
- * screen's orientation -- or 0 where no such allowance is the page's to make. Some windows (an iPad's, in the
- * home-screen app) do not shrink the visual viewport for a keyboard at all and do not scroll either, so nothing
- * measuring the viewport learns its height: that a keyboard is up is known only from the focus of the
- * terminal's field. A phone's screen is under the size cut here, and its keyboard shrinks the viewport itself.
- * A fine pointer (a hardware keyboard's trackpad, say) shows only the shortcut bar, which is not a keyboard
- * to shrink for.
+ * screen's orientation -- or 0 where no such allowance is the page's to make. Some windows (an iPad's, in
+ * Safari and the home-screen app alike) do not shrink the visual viewport for a keyboard at all and do not
+ * scroll either, so nothing measuring the viewport learns its height: that a keyboard is up is known only from
+ * the focus of the terminal's field. A phone's screen is under the size cut here, and its keyboard shrinks the
+ * viewport itself. No pointer query gates this: an iPad reports a fine pointer whether or not one is attached,
+ * and a hardware keyboard's own bar is covered by the same allowance, which only leaves a gap above it.
  */
-export function tabletKeyboardHeight({ width, height, fine }) {
-  if (fine || Math.min(width, height) < 600) return 0;
+export function tabletKeyboardHeight({ width, height }) {
+  if (Math.min(width, height) < 600) return 0;
 
-  return height >= width ? 430 : 360;
+  return height >= width ? 400 : 360;
 }
 
 /**
