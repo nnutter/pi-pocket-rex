@@ -637,19 +637,34 @@ describe("Control and the keys of the row", () => {
     }
   }, 30_000);
 
-  test("the key that puts the keyboard away puts it away, and it stays away", async () => {
+  test("the toolbar's keyboard button decides the row, and the keyboard coming and going does not undo it", async () => {
     const page = await openPhone();
 
     try {
+      // The keyboard is up, and the row followed it up.
       await keyboardUp(page);
 
-      const away = await page.$$(".gt-key.gt-round");
+      expect(await rowShown(page)).toBe(true);
 
-      await away.at(-1)!.tap();
-      await settle(page, 600);
+      // One tap hides the row -- and nothing else: the keyboard and the typing stay.
+      await tap(page, ".gt-kb-toggle");
+      await settle(page, 400);
 
       expect(await rowShown(page)).toBe(false);
-      expect(await focusedThing(page)).not.toBe("gt-input");
+      expect(await focusedThing(page)).toBe("gt-input");
+
+      // The keyboard going away and coming back does not bring the row back.
+      await keyboardDown(page);
+      await keyboardUp(page);
+
+      expect(await rowShown(page)).toBe(false);
+
+      // One more tap shows it again, and the keyboard going away does not hide it either.
+      await tap(page, ".gt-kb-toggle");
+      await settle(page, 400);
+      await keyboardDown(page);
+
+      expect(await rowShown(page)).toBe(true);
     } finally {
       await page.close();
     }

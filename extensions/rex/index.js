@@ -960,18 +960,16 @@ function TerminalPage({
     </span>`;
   };
 
-  // The round Control of the row, and the round key that puts the keyboard away, which asks for nothing back.
+  // The round Control of the row, which asks for nothing back.
   const ctrl = arm("ctrl");
 
-  const away = (event) => {
-    keep(event);
-    view()?.blur();
-    putRowAway();
-  };
-
   const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-  const [showTouchBar, setShowTouchBar] = useState(false);
-  const showAccessory = keyboard || showTouchBar;
+  // Whether the row shows: what a person taps in the bar stands until they tap it again, and until then the keyboard
+  // that the page believes is up decides. Belief is a guess -- a floating keyboard makes no room in the window, and
+  // a phone keyboard's coming and going can drop it mid-typing -- so one tap on the bar's keyboard button pins the
+  // row either way, against the keyboard coming or going after it.
+  const [barChoice, setBarChoice] = useState(null);
+  const showAccessory = barChoice ?? keyboard;
   const pasteClip = once(() => void view()?.pasteFromClipboard());
 
   const statusClass = state.connecting
@@ -1065,15 +1063,7 @@ function TerminalPage({
             ? button(
                 html`<${pocket.Icon} path=${KEYBOARD} size=${16} />`,
                 showAccessory ? "Hide key bar" : "Show key bar",
-                () => {
-                  if (keyboard) {
-                    view()?.blur();
-                    putRowAway();
-                    setShowTouchBar(false);
-                  } else {
-                    setShowTouchBar((prev) => !prev);
-                  }
-                },
+                () => setBarChoice(!showAccessory),
                 `gt-kb-toggle ${showAccessory ? "is-active" : ""}`,
               )
             : null
@@ -1227,21 +1217,6 @@ function TerminalPage({
                 view()?.focus();
               }}
             />
-            <button
-              class="gt-key gt-round"
-              aria-label="Put the keyboard away"
-              title="Put the keyboard away"
-              onPointerDown=${(event) => {
-                setShowTouchBar(false);
-                away(event);
-              }}
-              onClick=${(event) => {
-                setShowTouchBar(false);
-                away(event);
-              }}
-            >
-              <${pocket.Icon} path=${KEYBOARD} size=${18} />
-            </button>
           </div>`
         : null
     }

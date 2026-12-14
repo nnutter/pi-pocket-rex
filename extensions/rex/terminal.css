@@ -610,8 +610,9 @@
 }
 
 /*
- * The row above a phone's keyboard: the keys that a soft keyboard has not got. It shows only while that keyboard is up,
- * since with a keyboard of its own, the person has every key already.
+ * The row above a phone's keyboard: the keys that a soft keyboard has not got. It follows that keyboard while it is
+ * up, until the person decides otherwise from the bar's keyboard button: with a keyboard of its own, the person has
+ * every key already, and the button stands until they tap it again.
  */
 .gt-keys {
     display: flex;
