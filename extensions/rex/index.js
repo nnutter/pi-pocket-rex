@@ -240,11 +240,12 @@ function useSoftKeyboard(pocket) {
  * The room is the box that the app gives the page, less its padding: a panel beside a conversation and a page in its
  * place are different sizes, and the keyboard covers the same height of each.
  *
- * An iPad does not shrink the visual viewport for its keyboard at all (in Safari or the home-screen app alike),
- * and does not scroll either, so the intersection is the whole box and the bottom would sit under the keyboard.
- * When the page believes a keyboard is up (the same belief that raises the row), the height it allows for comes
- * off the bottom in fit instead, measured against what the viewport already took: reported where the browser
- * reports it, and allowed for on a tablet where it reports nothing.
+ * A keyboard can also be up where the viewport never heard of it: some iPad windows do not shrink the visual
+ * viewport for it at all, and do not scroll either, so the intersection is the whole box and the bottom would
+ * sit under the keyboard. When the page believes a keyboard is up (the same belief that raises the row), only
+ * the part of its height the viewport has not already taken comes off the bottom in fit: reported where the
+ * browser reports it, and allowed for on a tablet where it reports nothing. A viewport that took a
+ * keyboard-sized share already is trusted exactly, and leaves the page flush above the keys.
  */
 function useVisibleRoom(pocket, root, keyboard) {
   const { useEffect } = pocket;
@@ -281,23 +282,25 @@ function useVisibleRoom(pocket, root, keyboard) {
         height = seen > 0 ? seen : null;
       }
 
-      const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
-      const measured = Math.max(0, bottom - (view.offsetTop + view.height));
-      let occluded = 0;
-
       if (height !== null && keyboard) {
+        const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
         // The allowance is in screen pixels and the page's height in layout pixels: at a scale of 1.15 the
         // keyboard that covers 400 of the screen covers 400/1.15 of the layout the page is sized in.
-        occluded = Math.max(
+        const allowance = Math.max(
           board,
           tabletKeyboardHeight({
             width: globalThis.screen?.width ?? 0,
             height: globalThis.screen?.height ?? 0,
           }) / (view.scale || 1),
         );
-        const allowed = Math.max(0, bottom - top - Math.max(measured, occluded));
+        // What the viewport already took off the bottom, keyboard included: the layout viewport's bottom less
+        // the visual one's. When that is keyboard-sized the viewport is tracking the keyboard itself -- on the
+        // iPad that reported it, exactly to the pixel -- and taking the allowance on top of it only buys a gap
+        // above the keys. Below that, only the part the viewport missed comes off here.
+        const taken = Math.max(0, window.innerHeight - (view.offsetTop + view.height));
+        const residual = taken >= 200 ? 0 : Math.max(0, allowance - taken);
 
-        if (allowed < height) height = allowed;
+        if (residual > 0) height = Math.max(0, height - residual);
       }
 
       page.style.height = height === null ? "" : `${height}px`;
