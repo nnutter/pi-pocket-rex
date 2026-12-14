@@ -291,6 +291,7 @@ function SplitLeaf({
   onLayoutChange,
   onRefresh,
   onSoftKey,
+  onKeymap,
 }) {
   const { html, useEffect, useRef, useState } = pocket;
   const box = useRef(null);
@@ -321,6 +322,7 @@ function SplitLeaf({
       },
       onActivate: () => onActivate?.(block, view),
       onSoftKey: () => onSoftKey?.(),
+      onKeymap: (detail) => onKeymap?.(detail),
       target: () => ({ host: hostKey, session: sessionId, block }),
       forgetTarget: () => {},
     });
@@ -393,6 +395,7 @@ function SplitTree({
   onLayoutChange,
   onRefresh,
   onSoftKey,
+  onKeymap,
 }) {
   const { html } = pocket;
 
@@ -413,6 +416,7 @@ function SplitTree({
       onLayoutChange=${onLayoutChange}
       onRefresh=${onRefresh}
       onSoftKey=${onSoftKey}
+      onKeymap=${onKeymap}
     />`;
   }
 
@@ -435,6 +439,7 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
+        onKeymap=${onKeymap}
       />
     </div>
     <div class="gt-split-slot" style=${`flex: ${1 - ratio} 1 0`}>
@@ -451,6 +456,7 @@ function SplitTree({
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
         onSoftKey=${onSoftKey}
+        onKeymap=${onKeymap}
       />
     </div>
   </div>`;
@@ -725,18 +731,19 @@ function TerminalPage({
   };
 
   // The bar's buttons, by key: Control+Shift+Enter zooms the shown pane (and puts it back), Control+Shift+O splits
-  // it to the right, and Control+Shift+E splits it below. A ref, so the one listener below always acts on the page
-  // as it stands now, as with closeNow above.
+  // it to the right, and Control+Shift+E splits it below -- held on a keyboard under the hands, or armed from
+  // the row and completed by the next key, which the terminal reports here. A ref, so the listeners always act
+  // on the page as it stands now, as with closeNow above.
   const shortcutNow = useRef(null);
 
-  shortcutNow.current = (action) => {
+  shortcutNow.current = (code) => {
     if (switcherOpen) return;
 
-    if (action === "zoom") {
+    if (code === "Enter" || code === "NumpadEnter") {
       if (hasSplits) toggleZoom();
-    } else if (action === "split-right") {
+    } else if (code === "KeyO") {
       newPaneRight();
-    } else if (action === "split-below") {
+    } else if (code === "KeyE") {
       newPaneBelow();
     }
   };
@@ -766,7 +773,7 @@ function TerminalPage({
       event.preventDefault();
       event.stopPropagation();
 
-      if (!event.repeat) shortcutNow.current?.(action);
+      if (!event.repeat) shortcutNow.current?.(event.code);
     };
 
     document.addEventListener("keydown", onKey, true);
@@ -842,6 +849,7 @@ function TerminalPage({
         if (!splitNow.current) void made.current?.switchPane(left[0].block);
       },
       onSoftKey: () => raiseRow(),
+      onKeymap: (detail) => shortcutNow.current?.(detail?.code),
       keyboardUp: () => keyboardRef.current,
       target: () => (ownFirst.current ? ownTarget() : target()),
       forgetTarget: () => forgetTarget(),
@@ -1150,6 +1158,7 @@ function TerminalPage({
               onLayoutChange=${handleLeafLayoutChange}
               onRefresh=${() => void made.current?.refreshPanes()}
               onSoftKey=${raiseRow}
+              onKeymap=${(detail) => shortcutNow.current?.(detail?.code)}
             />`
           : null
       }

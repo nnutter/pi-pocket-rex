@@ -320,10 +320,11 @@ export class TerminalView {
 
   #onActivate;
   #onSoftKey;
+  #onKeymap;
 
   constructor(
     pocket,
-    { container, onState, onEnded, onActivate, onSoftKey, target, forgetTarget },
+    { container, onState, onEnded, onActivate, onSoftKey, onKeymap, target, forgetTarget },
   ) {
     this.#pocket = pocket;
     this.#container = container;
@@ -331,6 +332,7 @@ export class TerminalView {
     this.#onEnded = onEnded ?? null;
     this.#onActivate = onActivate ?? null;
     this.#onSoftKey = onSoftKey ?? null;
+    this.#onKeymap = onKeymap ?? null;
     this.#target = target ?? (() => ({}));
     this.#forgetTarget = forgetTarget ?? (() => {});
     this.#font = Number(globalThis.localStorage?.getItem("x.rex.font")) || 13;
@@ -421,6 +423,11 @@ export class TerminalView {
     // leaves the window as tall as it was.
     on("rex-soft-key", () => {
       this.#onSoftKey?.();
+    });
+
+    // A Control+Shift chord completed with the row's armed modifiers: the code is the page's to answer.
+    on("rex-keymap", (event) => {
+      this.#onKeymap?.(event.detail ?? {});
     });
 
     on("rex-clipboard-write", (event) => {

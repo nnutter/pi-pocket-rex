@@ -448,6 +448,25 @@ export class RexTerminalElement extends BaseElement {
         return false;
       }
 
+      // A Control+Shift chord built from the row's armed modifiers and completed by this key, which carries
+      // neither flag: the page's listener on the document never sees a chord in it, so it is answered here, with
+      // the same codes the page listens for on a keyboard under the hands.
+      if (
+        event.type === "keydown" &&
+        !event.repeat &&
+        !event.isComposing &&
+        this.#armed.ctrl &&
+        this.#armed.shift &&
+        !this.#armed.alt &&
+        isKeymapCode(event.code)
+      ) {
+        event.preventDefault();
+        this.disarm();
+        this.#emit("rex-keymap", { code: event.code });
+
+        return false;
+      }
+
       // Armed mobile modifiers apply to the next keystroke from a soft or hardware keyboard.
       if (
         event.type === "keydown" &&
@@ -490,6 +509,20 @@ export class RexTerminalElement extends BaseElement {
 
       // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
       this.#stopThrow();
+
+      // The row's Control and Shift, armed, completed by a letter the soft keyboard sent as text alone -- the
+      // press that went with it may never have reached a handler -- or by its Enter: the same chord as a press
+      // would have made, answered here instead of sent to the shell.
+      if (this.#armed.ctrl && this.#armed.shift && !this.#armed.alt && data.length === 1) {
+        const code = data === "\r" || data === "\n" ? "Enter" : keyCodeForChar(data);
+
+        if (code !== null && isKeymapCode(code)) {
+          this.disarm();
+          this.#emit("rex-keymap", { code });
+
+          return;
+        }
+      }
 
       // If mobile sticky modifiers are armed and a soft keyboard emitted a single character via IME,
       // route it as a modified Rex key event so Ctrl+C / Alt+B work from iOS & Android keyboards.
@@ -969,6 +1002,14 @@ function keyCodeForChar(char) {
   if (/^[0-9]$/.test(char)) return `Digit${char}`;
 
   return null;
+}
+
+/**
+ * The codes a Control+Shift chord answers for, as the page's listener on the document has them: Enter to zoom,
+ * O to split right, and E to split below.
+ */
+function isKeymapCode(code) {
+  return code === "Enter" || code === "NumpadEnter" || code === "KeyO" || code === "KeyE";
 }
 
 if (typeof customElements !== "undefined" && !customElements.get("rex-terminal")) {

@@ -140,6 +140,8 @@ In Menu → Extensions: the socket of this machine's Rex server, and the other m
 | `Control+Shift+O` | splits the pane to the right (a vertical split) |
 | `Control+Shift+E` | splits the pane below (a horizontal split) |
 
+On a phone, the row's Control and Shift held together do the same: type the letter, or Enter, and the chord fires instead of the key going to the shell.
+
 Keys go to Rex as `block.event`, which is the event that a block takes, so the terminal in Pi Pocket and the terminal in
 Rex are one program.
 Rex encodes them with the modes that the running program set, so `<C-a>`, Alt keys, and the arrows are what the program asked for.
