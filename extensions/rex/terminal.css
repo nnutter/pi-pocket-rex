@@ -632,24 +632,6 @@
     padding-bottom: 0;
 }
 
-/*
- * Temporary diagnostics for the tablet keyboard fit, removed once it is proven on the device: what the
- * keyboard belief and the page fit decided, read off a screenshot. At the top, where a keyboard covering
- * the bottom cannot hide it, and out of the way of taps.
- */
-.gt-diag {
-    flex: none;
-    margin: 0;
-    padding: 4px 8px;
-    max-height: 34vh;
-    overflow: auto;
-    background: var(--accent);
-    color: var(--bg);
-    font: 10px/1.4 ui-monospace, monospace;
-    white-space: pre-wrap;
-    word-break: break-all;
-    pointer-events: none;
-}
 
 .gt-key {
     flex: none;
