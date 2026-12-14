@@ -669,6 +669,37 @@ describe("Control and the keys of the row", () => {
       await page.close();
     }
   }, 30_000);
+
+  test("a letter typed on the phone's keyboard keeps the row up", async () => {
+    const page = await openPhone();
+
+    try {
+      await keyboardUp(page);
+
+      expect(await rowShown(page)).toBe(true);
+
+      // As the iPhone's keyboard sends a letter: a press that names the character and gives no code for where it
+      // sat, then the text itself. A keyboard under a person's hands gives a code, and puts the row away.
+      await page.evaluate(() => {
+        const input = document.querySelector(".gt-input") as HTMLTextAreaElement;
+
+        input.focus();
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }),
+        );
+        input.value = "a";
+        input.dispatchEvent(
+          new InputEvent("input", { data: "a", inputType: "insertText", bubbles: true }),
+        );
+      });
+      await settle(page, 400);
+
+      expect(await rowShown(page)).toBe(true);
+      await freshPrompt(page);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 });
 
 describe("the app's own keys", () => {

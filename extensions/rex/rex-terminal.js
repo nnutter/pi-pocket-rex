@@ -413,11 +413,17 @@ export class RexTerminalElement extends BaseElement {
     // browser keep them, while Control always goes to the shell.
     term.attachCustomKeyEventHandler((event) => {
       /*
-       * A press that names its own key is a keyboard under a person's hands. A keyboard on the screen does not
-       * name its keys: Android announces each one as an unnamed press (keyCode 229), and some send only the text,
-       * with no press at all. Only the first kind says that the shell's own row of keys is not wanted.
+       * A press that names its own key and says where it sits is a keyboard under a person's hands. A keyboard on
+       * the screen does not say where its keys sit: Android announces each one as an unnamed press (keyCode 229, no
+       * code), the iPhone names the character but gives no code either, and some send only the text, with no press
+       * at all. Only the first kind says that the shell's own row of keys is not wanted.
        */
-      if (event.type === "keydown" && event.key !== "Unidentified" && event.keyCode !== 229) {
+      if (
+        event.type === "keydown" &&
+        event.key !== "Unidentified" &&
+        event.keyCode !== 229 &&
+        event.code !== ""
+      ) {
         this.#pressed = true;
         this.#stopThrow();
         this.#emit("rex-hard-key", {});
