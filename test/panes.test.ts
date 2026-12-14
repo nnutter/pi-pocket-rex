@@ -272,4 +272,55 @@ describe("a pane of a window that holds another", () => {
       expect(zoomed.strip.filter(Boolean)).toHaveLength(1);
     });
   }, 40_000);
+
+  test("the row's Control with the keyboard's Shift splits and zooms as the chords do", async () => {
+    await withPreview(async (page) => {
+      await page.click(".gt-view");
+      await settle(600);
+
+      // Control from the row, Shift held under the hands, then the letter.
+      await tapRowKey(page, "Control");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("KeyO");
+      await page.keyboard.up("Shift");
+      await settle(2500);
+
+      expect((await shown(page)).leaves.length).toBe(2);
+
+      await page.click(".gt-leaf .gt-view");
+      await settle(600);
+
+      // Control from the row, and the glass keyboard's Shift: an uppercase letter with no flag to say so.
+      await tapRowKey(page, "Control");
+      await page.evaluate(() => {
+        const input = document.querySelector(".gt-leaf .gt-input") as HTMLTextAreaElement;
+
+        input.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "O",
+            code: "KeyO",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await settle(2500);
+
+      expect((await shown(page)).leaves.length).toBe(3);
+
+      await page.click(".gt-leaf .gt-view");
+      await settle(600);
+
+      // Control from the row, Shift held under the hands, then Enter.
+      await tapRowKey(page, "Control");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("Enter");
+      await page.keyboard.up("Shift");
+      await settle(2500);
+
+      const zoomed = await shown(page);
+      expect(zoomed.leaves.length).toBe(0);
+      expect(zoomed.strip.filter(Boolean)).toHaveLength(1);
+    });
+  }, 40_000);
 });

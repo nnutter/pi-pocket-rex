@@ -448,23 +448,30 @@ export class RexTerminalElement extends BaseElement {
         return false;
       }
 
-      // A Control+Shift chord built from the row's armed modifiers and completed by this key, which carries
-      // neither flag: the page's listener on the document never sees a chord in it, so it is answered here, with
-      // the same codes the page listens for on a keyboard under the hands.
+      // A Control+Shift chord, however its modifiers were gathered: held under the hands (the page's listener on
+      // the document stops those first), armed from the row, or one of each -- the row's Control with this
+      // keyboard's Shift, whose letter arrives uppercase and, on iOS, with no flag to say so. The page's listener
+      // never sees the mixed ones, so they are answered here, with the same codes it listens for.
       if (
         event.type === "keydown" &&
         !event.repeat &&
         !event.isComposing &&
-        this.#armed.ctrl &&
-        this.#armed.shift &&
-        !this.#armed.alt &&
         isKeymapCode(event.code)
       ) {
-        event.preventDefault();
-        this.disarm();
-        this.#emit("rex-keymap", { code: event.code });
+        const mods = {
+          ctrl: event.ctrlKey || this.#armed.ctrl,
+          alt: event.altKey || this.#armed.alt,
+          shift: event.shiftKey || this.#armed.shift || isUppercaseLetter(event.key),
+          super: event.metaKey,
+        };
 
-        return false;
+        if (mods.ctrl && mods.shift && !mods.alt && !mods.super) {
+          event.preventDefault();
+          this.disarm();
+          this.#emit("rex-keymap", { code: event.code });
+
+          return false;
+        }
       }
 
       // Armed mobile modifiers apply to the next keystroke from a soft or hardware keyboard.
@@ -510,13 +517,15 @@ export class RexTerminalElement extends BaseElement {
       // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
       this.#stopThrow();
 
-      // The row's Control and Shift, armed, completed by a letter the soft keyboard sent as text alone -- the
-      // press that went with it may never have reached a handler -- or by its Enter: the same chord as a press
-      // would have made, answered here instead of sent to the shell.
-      if (this.#armed.ctrl && this.#armed.shift && !this.#armed.alt && data.length === 1) {
+      // A chord completed by text alone, as the iPhone may send it -- the press that went with it may never have
+      // reached a handler: the row's Control armed, and its Shift either armed or arrived as an uppercase letter
+      // from the glass keyboard's own Shift, or its Enter after a Shift the text cannot show. The same chord a
+      // press would have made, answered here instead of sent to the shell.
+      if (this.#armed.ctrl && !this.#armed.alt && data.length === 1) {
         const code = data === "\r" || data === "\n" ? "Enter" : keyCodeForChar(data);
+        const shifted = this.#armed.shift || isUppercaseLetter(data);
 
-        if (code !== null && isKeymapCode(code)) {
+        if (shifted && code !== null && isKeymapCode(code)) {
           this.disarm();
           this.#emit("rex-keymap", { code });
 
@@ -1010,6 +1019,20 @@ function keyCodeForChar(char) {
  */
 function isKeymapCode(code) {
   return code === "Enter" || code === "NumpadEnter" || code === "KeyO" || code === "KeyE";
+}
+
+/**
+ * A letter that arrived uppercase. On a glass keyboard that is its Shift talking -- iOS announces no shift flag
+ * for it -- and a capital held down under the hands looks the same, which is accepted: either way an uppercase
+ * letter under an armed Control is the chord's Shift by every word the press itself can give.
+ */
+function isUppercaseLetter(key) {
+  return (
+    typeof key === "string" &&
+    key.length === 1 &&
+    key.toUpperCase() === key &&
+    key.toLowerCase() !== key
+  );
 }
 
 if (typeof customElements !== "undefined" && !customElements.get("rex-terminal")) {
