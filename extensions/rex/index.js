@@ -42,28 +42,20 @@ const KEY_ICONS = {
 };
 
 /**
- * The row above a phone or tablet's keyboard, in the order a shell and editor reach for it:
- * Escape, Tab, sticky modifiers (combinable), paging, and shell symbols.
+ * The keys of the row above a phone or tablet's keyboard, after Paste, in the order they stand:
+ * Escape, Tab, Alt, and the shell symbols.
  * `[label, key, character?]`.
  */
 const KEYS = [
   ["Esc", "Escape"],
   ["Tab", "Tab"],
   ["⌥", "Alt"],
-  ["⇧", "Shift"],
-  ["Home", "Home"],
-  ["End", "End"],
-  ["PgUp", "PageUp"],
-  ["PgDn", "PageDown"],
-  ["/", "Slash", "/"],
-  ["|", "Backslash", "|"],
-  ["~", "Backquote", "~"],
   ["-", "Minus", "-"],
   ["_", "Minus", "_"],
+  ["/", "Slash", "/"],
+  ["~", "Backquote", "~"],
+  ["|", "Backslash", "|"],
   ["`", "Backquote", "`"],
-  ["{", "BracketLeft", "{"],
-  ["}", "BracketRight", "}"],
-  ["*", "Digit8", "*"],
 ];
 
 /** How a shell ended, as one value to compare: the code and the signal, whichever said so. */
@@ -1209,13 +1201,12 @@ function TerminalPage({
                 ${keyIcon(PASTE_ICON)}
               </button>
               ${KEYS.map(([label, key, text]) => {
-                const run =
-                  key === "Shift" || key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
+                const run = key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
                 const glyph = KEY_ICONS[key];
 
                 return html`<button
-                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && (key === "Shift" || key === "Alt") ? "gt-key-on" : ""}"
-                  aria-pressed=${key === "Shift" || key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
+                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && key === "Alt" ? "gt-key-on" : ""}"
+                  aria-pressed=${key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
                   aria-label=${glyph ? label : undefined}
                   title=${label}
                   onPointerDown=${run}

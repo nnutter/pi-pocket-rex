@@ -608,7 +608,7 @@ describe("Control and the keys of the row", () => {
     try {
       await keyboardUp(page);
 
-      for (const label of ["Esc", "Tab", "Home", "/"]) {
+      for (const label of ["Esc", "Tab", "-", "/"]) {
         await tapKey(page, label);
 
         expect(await focusedThing(page)).toBe("gt-input");
@@ -616,6 +616,22 @@ describe("Control and the keys of the row", () => {
 
       // The keys went to the shell as well as to the row: a line of the shell's own is left half typed by them.
       await freshPrompt(page);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("the band stands Paste, Escape, Tab, Alt, and the symbols, in that order", async () => {
+    const page = await openPhone();
+
+    try {
+      await keyboardUp(page);
+
+      const labels = await page.$$eval(".gt-keyrow .gt-key", (keys) =>
+        keys.map((key) => key.textContent?.trim() || key.getAttribute("aria-label") || ""),
+      );
+
+      expect(labels).toEqual(["Paste", "Esc", "Tab", "⌥", "-", "_", "/", "~", "|", "`"]);
     } finally {
       await page.close();
     }
@@ -1421,7 +1437,7 @@ describe("the wheel of a laptop", () => {
 
 describe("the row's modifiers", () => {
   /**
-   * The row's Control, Shift, and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
+   * The row's Control and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
    * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and Control then `c`
    * sent a plain `c` -- the interrupt that a phone has no other way to send.
    */
@@ -1438,7 +1454,6 @@ describe("the row's modifiers", () => {
 
       for (const [modifier, letter] of [
         ["Control", "g"],
-        ["⇧", "a"],
         ["⌥", "b"],
       ] as const) {
         await tapKey(page, modifier);
@@ -1457,8 +1472,8 @@ describe("the row's modifiers", () => {
           .replace(/\s+/g, " "),
       );
 
-      // ^G is Control and g, 41 is the shifted letter, and 1b 62 is Alt and b, which a terminal reads as a meta key.
-      expect(bytes).toContain("07 41 1b 62");
+      // ^G is Control and g, and 1b 62 is Alt and b, which a terminal reads as a meta key.
+      expect(bytes).toContain("07 1b 62");
     } finally {
       await page.close();
     }
