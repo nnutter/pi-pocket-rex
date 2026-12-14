@@ -34,8 +34,8 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "e191c0cc772941bec1b80211e3984468550c5662c72b42dd90b12897fcb15383",
-            "size": 54878
+            "sha256": "bda6c4f3e0dc78640681280baeeb017645f5fe0e014ab64c0cf5d30bfd5c2aed",
+            "size": 57858
         },
         {
             "name": "rex/rex-terminal.js",
@@ -44,8 +44,8 @@
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "893c6b6024b56286f9e47961a34ff1ce2b26f45c49b46746f8c8135280f5cf24",
-            "size": 30360
+            "sha256": "5bc6dd56b98601595dde4478b234274f35cff52737c79f5b10f430ec8e8a9e08",
+            "size": 31280
         },
         {
             "name": "rex/picker.js",
@@ -54,8 +54,8 @@
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "d3a37bed0f1b468fb8535d52f649dbfd100edab002c9efc9063a6420ead085a3",
-            "size": 33306
+            "sha256": "4f1cdeef90a5af2c13346978401f7eb08a46d3e07acf73388f6b8aa879fd74d2",
+            "size": 33541
         },
         {
             "name": "rex/xterm.js",

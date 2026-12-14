@@ -323,4 +323,35 @@ describe("a pane of a window that holds another", () => {
       expect(zoomed.strip.filter(Boolean)).toHaveLength(1);
     });
   }, 40_000);
+
+  test("a tablet keyboard that made no room still leaves the row above it", async () => {
+    await withPreview(async (page) => {
+      await page.click(".gt-view");
+      await settle(900);
+
+      const bottom = await page.evaluate(
+        () => document.querySelector(".gt-keys")?.getBoundingClientRect().bottom ?? null,
+      );
+
+      // The harness screen is a tablet by the size cut, landscape: 360 comes off a 700 tall window, and the
+      // viewport here never shrinks for a keyboard at all, as an iPad's does not.
+      expect(bottom).not.toBeNull();
+      expect(bottom!).toBeLessThan(700 - 300);
+
+      // And the space below the row matches the space above it: the screen's border to the row's top, and the
+      // row's own bottom (the round Control's) to the row's bottom padding.
+      const gaps = await page.evaluate(() => {
+        const border = document.querySelector(".rex-term-host")?.getBoundingClientRect();
+        const keys = document.querySelector(".gt-keys")?.getBoundingClientRect();
+        const control = document.querySelector(".gt-key.gt-round")?.getBoundingClientRect();
+
+        if (!border || !keys || !control) return null;
+
+        return { above: control.top - border.bottom, below: keys.bottom - control.bottom };
+      });
+
+      expect(gaps).not.toBeNull();
+      expect(Math.abs(gaps!.below - gaps!.above)).toBeLessThanOrEqual(2);
+    });
+  }, 40_000);
 });

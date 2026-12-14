@@ -14,6 +14,7 @@ import {
   keyboardShown,
   madeRoom,
   roomHeight,
+  tabletKeyboardHeight,
   visibleHeight,
   whereName,
 } from "../extensions/rex/terminal.js";
@@ -63,6 +64,17 @@ describe("the room that the window leaves the page", () => {
 
   test("is the box again when a person has zoomed into the window", () => {
     expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 300, scale: 2 })).toBeNull();
+  });
+});
+
+describe("a tablet keyboard that the viewport never heard of", () => {
+  test("is allowed for portrait and landscape, at the upper end", () => {
+    expect(tabletKeyboardHeight({ width: 820, height: 1180 })).toBe(400);
+    expect(tabletKeyboardHeight({ width: 1180, height: 820 })).toBe(360);
+  });
+
+  test("is nothing on a phone, whose keyboard shrinks the viewport itself", () => {
+    expect(tabletKeyboardHeight({ width: 390, height: 844 })).toBe(0);
   });
 });
 

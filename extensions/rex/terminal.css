@@ -625,12 +625,20 @@
 /*
  * With a soft keyboard up, the safe-area inset is already spent below this page: the keyboard's own bar stands there,
  * and iOS keeps reporting the inset while the keyboard is up, so counting it here as well would double it -- the home
- * indicator's space again, between these keys and that bar. Dropping it leaves the gap below the row to that bar's own
- * spacing, the same as the gap the page keeps between the screen's border and the row.
+ * indicator's space again, between these keys and that bar. The bottom padding instead mirrors the space above the
+ * row -- the page's gap plus this row's top padding -- so the gaps above and below the row match. What the
+ * keyboard's own bar adds below that is its own spacing, not this page's to give.
  */
 .gt-page.has-keyboard .gt-keys {
-    padding-bottom: 0;
+    padding-bottom: calc(0.5rem + 4px);
 }
+
+@media (max-width: 599px) {
+    .gt-page.has-keyboard .gt-keys {
+        padding-bottom: calc(0.3rem + 4px);
+    }
+}
+
 
 .gt-key {
     flex: none;

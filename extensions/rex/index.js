@@ -13,6 +13,8 @@ import {
   madeRoom,
   restingHeight,
   roomHeight,
+  tabletKeyboardHeight,
+  visibleHeight,
   whereName,
 } from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, chosen, targetKeyOf } from "./picker.js";
@@ -237,10 +239,19 @@ function useSoftKeyboard(pocket) {
  *
  * The room is the box that the app gives the page, less its padding: a panel beside a conversation and a page in its
  * place are different sizes, and the keyboard covers the same height of each.
+ *
+ * A keyboard can also be up where the viewport never heard of it: some iPad windows do not shrink the visual
+ * viewport for it at all, and do not scroll either, so the intersection is the whole box and the bottom would
+ * sit under the keyboard. When the page believes a keyboard is up (the same belief that raises the row), only
+ * the part of its height the viewport has not already taken comes off the bottom in fit: reported where the
+ * browser reports it, and allowed for on a tablet where it reports nothing. A viewport that took a
+ * keyboard-sized share already is trusted exactly, and leaves the page flush above the keys.
  */
-function useVisibleRoom(pocket, root) {
+function useVisibleRoom(pocket, root, keyboard) {
   const { useEffect } = pocket;
 
+  // The keyboard belief is a dependency, not a detail fit reads when one happens: on the iPad that reports
+  // nothing, its changing is the only word that the bottom has moved.
   useEffect(() => {
     const page = root.current;
     const area = page?.parentElement ?? null;
@@ -255,10 +266,42 @@ function useVisibleRoom(pocket, root) {
       const top = room.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
       const bottom =
         top + area.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      const height = roomHeight(
+      let height = roomHeight(
         { top, bottom },
         { top: view.offsetTop, height: view.height, scale: view.scale },
       );
+
+      if (height === null && keyboard) {
+        // roomHeight holds back from a zoomed window (scale != 1), meant for a person's pinch. But iOS zooms
+        // the page itself when a small-font field -- the terminal's, at the terminal's font size -- takes focus,
+        // keyboard and all: on an iPad in that state the scale is 1.15 for as long as anyone types, and holding
+        // back leaves the page full height under the keyboard. With a keyboard believed up, the intersection is
+        // the truth whatever the scale.
+        const seen = visibleHeight({ top, bottom }, { top: view.offsetTop, height: view.height });
+
+        height = seen > 0 ? seen : null;
+      }
+
+      if (height !== null && keyboard) {
+        const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
+        // The allowance is in screen pixels and the page's height in layout pixels: at a scale of 1.15 the
+        // keyboard that covers 400 of the screen covers 400/1.15 of the layout the page is sized in.
+        const allowance = Math.max(
+          board,
+          tabletKeyboardHeight({
+            width: globalThis.screen?.width ?? 0,
+            height: globalThis.screen?.height ?? 0,
+          }) / (view.scale || 1),
+        );
+        // What the viewport already took off the bottom, keyboard included: the layout viewport's bottom less
+        // the visual one's. When that is keyboard-sized the viewport is tracking the keyboard itself -- on the
+        // iPad that reported it, exactly to the pixel -- and taking the allowance on top of it only buys a gap
+        // above the keys. Below that, only the part the viewport missed comes off here.
+        const taken = Math.max(0, window.innerHeight - (view.offsetTop + view.height));
+        const residual = taken >= 200 ? 0 : Math.max(0, allowance - taken);
+
+        if (residual > 0) height = Math.max(0, height - residual);
+      }
 
       page.style.height = height === null ? "" : `${height}px`;
     };
@@ -267,14 +310,16 @@ function useVisibleRoom(pocket, root) {
     window.addEventListener("resize", fit);
     view.addEventListener("resize", fit);
     view.addEventListener("scroll", fit);
+    globalThis.navigator?.virtualKeyboard?.addEventListener?.("geometrychange", fit);
 
     return () => {
       window.removeEventListener("resize", fit);
       view.removeEventListener("resize", fit);
       view.removeEventListener("scroll", fit);
+      globalThis.navigator?.virtualKeyboard?.removeEventListener?.("geometrychange", fit);
       page.style.height = "";
     };
-  }, []);
+  }, [keyboard]);
 }
 
 /** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
@@ -586,7 +631,7 @@ function TerminalPage({
   const root = useRef(null);
   const box = useRef(null);
 
-  useVisibleRoom(pocket, root);
+  useVisibleRoom(pocket, root, keyboard);
 
   const made = useRef(null);
   const activeViewRef = useRef(null);
