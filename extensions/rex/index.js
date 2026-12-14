@@ -14,6 +14,7 @@ import {
   restingHeight,
   roomHeight,
   tabletKeyboardHeight,
+  visibleHeight,
   whereName,
 } from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, chosen, targetKeyOf } from "./picker.js";
@@ -290,17 +291,30 @@ function useVisibleRoom(pocket, root, keyboard, diag) {
         { top: view.offsetTop, height: view.height, scale: view.scale },
       );
 
+      if (height === null && keyboard) {
+        // roomHeight holds back from a zoomed window (scale != 1), meant for a person's pinch. But iOS zooms
+        // the page itself when a small-font field -- the terminal's, at the terminal's font size -- takes focus,
+        // keyboard and all: on an iPad in that state the scale is 1.15 for as long as anyone types, and holding
+        // back leaves the page full height under the keyboard. With a keyboard believed up, the intersection is
+        // the truth whatever the scale.
+        const seen = visibleHeight({ top, bottom }, { top: view.offsetTop, height: view.height });
+
+        height = seen > 0 ? seen : null;
+      }
+
       const board = globalThis.navigator?.virtualKeyboard?.boundingRect?.height ?? 0;
       const measured = Math.max(0, bottom - (view.offsetTop + view.height));
       let occluded = 0;
 
       if (height !== null && keyboard) {
+        // The allowance is in screen pixels and the page's height in layout pixels: at a scale of 1.15 the
+        // keyboard that covers 400 of the screen covers 400/1.15 of the layout the page is sized in.
         occluded = Math.max(
           board,
           tabletKeyboardHeight({
             width: globalThis.screen?.width ?? 0,
             height: globalThis.screen?.height ?? 0,
-          }),
+          }) / (view.scale || 1),
         );
         const allowed = Math.max(0, bottom - top - Math.max(measured, occluded));
 
