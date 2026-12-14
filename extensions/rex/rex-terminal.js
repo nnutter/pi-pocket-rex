@@ -485,6 +485,9 @@ export class RexTerminalElement extends BaseElement {
     const dataSub = term.onData((data) => {
       if (isTerminalReply(data)) return;
 
+      // No keystroke in it: a composition flushed empty on a blur must not spend an armed modifier on nothing.
+      if (data === "") return;
+
       // A key or a paste is the person's next intent: the view stops where it is, and no throw goes on under it.
       this.#stopThrow();
 

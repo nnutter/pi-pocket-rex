@@ -43,13 +43,14 @@ const KEY_ICONS = {
 
 /**
  * The keys of the row above a phone or tablet's keyboard, after Paste, in the order they stand:
- * Escape, Tab, Alt, and the shell symbols.
+ * Escape, Tab, Alt, Shift, and the shell symbols.
  * `[label, key, character?]`.
  */
 const KEYS = [
   ["Esc", "Escape"],
   ["Tab", "Tab"],
   ["⌥", "Alt"],
+  ["⇧", "Shift"],
   ["-", "Minus", "-"],
   ["_", "Minus", "_"],
   ["/", "Slash", "/"],
@@ -536,6 +537,7 @@ function ArrowPadKey({ pocket, onPress, onKeep }) {
     aria-label="Move cursor"
     title="Hold and drag to move the cursor"
     onPointerDown=${onPointerDown}
+    onTouchStart=${onClick}
     onPointerMove=${onPointerMove}
     onPointerUp=${finish}
     onPointerCancel=${finish}
@@ -867,7 +869,9 @@ function TerminalPage({
    * A browser moves the focus to the button that is tapped, and a system that has the keyboard takes the keyboard
    * away with the focus. So the tap's own action is stopped, on the touch as well as on the press -- which also stops
    * the click that would have come after it -- and the keys are asked back inside the tap, the one moment when a page
-   * may ask for them.
+   * may ask for them. WebKit moves the focus on the touch itself, which stopping the press does not reach, so the
+   * touch is stopped too -- at its start on a button that stands alone, and at its end in the band that scrolls
+   * sideways, where stopping its start would stop the scroll that begins on a key.
    *
    * The stopping is why the action runs on whichever of the press and the click comes first, once: a tap sends both,
    * and a key of a keyboard that a person pressed sends only the click.
@@ -951,6 +955,8 @@ function TerminalPage({
       title=${title}
       aria-label=${title === "" ? undefined : title}
       onPointerDown=${go}
+      onMouseDown=${keep}
+      onTouchStart=${keep}
       onClick=${go}
     >
       ${label}
@@ -1216,6 +1222,8 @@ function TerminalPage({
               aria-label="Control"
               title="Control, for the next key"
               onPointerDown=${ctrl}
+              onMouseDown=${keep}
+              onTouchStart=${keep}
               onClick=${ctrl}
             >
               ${keyIcon(CONTROL_ICON, 2.5)}
@@ -1226,20 +1234,25 @@ function TerminalPage({
                 aria-label="Paste"
                 title="Paste from clipboard"
                 onPointerDown=${pasteClip}
+                onMouseDown=${keep}
+                onTouchEnd=${keep}
                 onClick=${pasteClip}
               >
                 ${keyIcon(PASTE_ICON)}
               </button>
               ${KEYS.map(([label, key, text]) => {
-                const run = key === "Alt" ? arm(key.toLowerCase()) : press(key, text);
+                const run =
+                  key === "Alt" || key === "Shift" ? arm(key.toLowerCase()) : press(key, text);
                 const glyph = KEY_ICONS[key];
 
                 return html`<button
-                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && key === "Alt" ? "gt-key-on" : ""}"
-                  aria-pressed=${key === "Alt" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
+                  class="gt-key ${glyph ? "gt-key-icon" : ""} ${armed[key.toLowerCase()] && (key === "Alt" || key === "Shift") ? "gt-key-on" : ""}"
+                  aria-pressed=${key === "Alt" || key === "Shift" ? (armed[key.toLowerCase()] ? "true" : "false") : undefined}
                   aria-label=${glyph ? label : undefined}
                   title=${label}
                   onPointerDown=${run}
+                  onMouseDown=${keep}
+                  onTouchEnd=${keep}
                   onClick=${run}
                 >
                   ${glyph ? keyIcon(glyph) : label}

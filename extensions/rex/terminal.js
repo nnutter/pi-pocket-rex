@@ -392,7 +392,11 @@ export class TerminalView {
 
       if (!inside) {
         clearTimeout(this.#grabTimer);
-        if (Date.now() < this.#keepUntil) {
+        // Back inside this same breath first: a focus asked for in a timer after the blur is one no keyboard
+        // answers, and the keyboard is gone by then. The timer stays for a browser that ignores a focus asked
+        // for during the blur itself.
+        if (!this.#destroyed && Date.now() < this.#keepUntil && !el.hasFocus()) {
+          el.focus();
           this.#grabTimer = setTimeout(() => {
             if (!this.#destroyed && Date.now() < this.#keepUntil && !el.hasFocus()) {
               el.focus();

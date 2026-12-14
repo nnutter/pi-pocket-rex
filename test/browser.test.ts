@@ -557,6 +557,19 @@ describe("Control and the keys of the row", () => {
       expect(await armed(page)).toBe(true);
       expect(await focusedThing(page)).toBe("gt-input");
 
+      // WebKit moves the focus on the touch itself, which stopping the press does not reach: the round key stops
+      // its touch too, which this browser reports back as a touch whose default was prevented.
+      const touchStopped = await page.evaluate(() => {
+        const key = document.querySelector(".gt-key.gt-round") as HTMLButtonElement;
+        const touch = new TouchEvent("touchstart", { bubbles: true, cancelable: true });
+
+        key.dispatchEvent(touch);
+
+        return touch.defaultPrevented;
+      });
+
+      expect(touchStopped).toBe(true);
+
       await freshPrompt(page);
     } finally {
       await page.close();
@@ -621,7 +634,7 @@ describe("Control and the keys of the row", () => {
     }
   }, 30_000);
 
-  test("the band stands Paste, Escape, Tab, Alt, and the symbols, in that order", async () => {
+  test("the band stands Paste, Escape, Tab, Alt, Shift, and the symbols, in that order", async () => {
     const page = await openPhone();
 
     try {
@@ -631,7 +644,7 @@ describe("Control and the keys of the row", () => {
         keys.map((key) => key.textContent?.trim() || key.getAttribute("aria-label") || ""),
       );
 
-      expect(labels).toEqual(["Paste", "Esc", "Tab", "⌥", "-", "_", "/", "~", "|", "`"]);
+      expect(labels).toEqual(["Paste", "Esc", "Tab", "⌥", "⇧", "-", "_", "/", "~", "|", "`"]);
     } finally {
       await page.close();
     }
@@ -1489,7 +1502,7 @@ describe("the wheel of a laptop", () => {
 
 describe("the row's modifiers", () => {
   /**
-   * The row's Control and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
+   * The row's Control, Shift, and Alt arm the next key, and the key that a phone has for a letter is the soft keyboard
    * below the row: it gives the letter as text, never as a key event, so the armed modifier was dropped and Control then `c`
    * sent a plain `c` -- the interrupt that a phone has no other way to send.
    */
@@ -1506,6 +1519,7 @@ describe("the row's modifiers", () => {
 
       for (const [modifier, letter] of [
         ["Control", "g"],
+        ["⇧", "a"],
         ["⌥", "b"],
       ] as const) {
         await tapKey(page, modifier);
@@ -1524,8 +1538,8 @@ describe("the row's modifiers", () => {
           .replace(/\s+/g, " "),
       );
 
-      // ^G is Control and g, and 1b 62 is Alt and b, which a terminal reads as a meta key.
-      expect(bytes).toContain("07 1b 62");
+      // ^G is Control and g, 41 is the shifted letter, and 1b 62 is Alt and b, which a terminal reads as a meta key.
+      expect(bytes).toContain("07 41 1b 62");
     } finally {
       await page.close();
     }
