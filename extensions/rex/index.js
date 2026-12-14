@@ -1025,7 +1025,10 @@ function TerminalPage({
     if (showsRow(closed)) switchToTarget();
   };
 
-  return html`<div class="gt-page ${showAccessory ? "has-accessory" : ""}" ref=${root}>
+  return html`<div
+    class="gt-page ${showAccessory ? "has-accessory" : ""} ${keyboard ? "has-keyboard" : ""}"
+    ref=${root}
+  >
     <div class="gt-bar">
       <div class="gt-actions">
         ${button(icon(NEW_SESSION_ICON), "New shell", restart, "gt-restart")}
