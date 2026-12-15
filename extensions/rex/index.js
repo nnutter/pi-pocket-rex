@@ -635,7 +635,6 @@ function TerminalPage({
 
   const made = useRef(null);
   const activeViewRef = useRef(null);
-  const keyboardRef = useRef(false);
   // The page's way out, through a ref: a shell that ends asks the page that a person has now to close, and not the one
   // that the first drawing of the page was made with.
   const closeNow = useRef(close);
@@ -646,8 +645,6 @@ function TerminalPage({
   closeNow.current = close;
 
   const armed = state.armed ?? {};
-
-  keyboardRef.current = keyboard;
 
   const panes = Array.isArray(state.panes) ? state.panes : [];
   const hasSplits = panes.length > 1 && state.layout != null && state.hostKey && state.sessionId;
@@ -895,7 +892,6 @@ function TerminalPage({
       },
       onSoftKey: () => raiseRow(),
       onKeymap: (detail) => shortcutNow.current?.(detail?.code),
-      keyboardUp: () => keyboardRef.current,
       target: () => (ownFirst.current ? ownTarget() : target()),
       forgetTarget: () => forgetTarget(),
     });
