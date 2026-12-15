@@ -31,53 +31,6 @@ export function endedQuietly(state) {
 }
 
 /**
- * The height of the window with no keyboard over it.
- */
-export function restingHeight(previous, { height, width, lastWidth, typing }) {
-  if (width !== lastWidth) return height;
-  if (typing) return previous;
-
-  return previous === 0 ? height : Math.max(previous, height);
-}
-
-/**
- * Whether a keyboard made room in the window, and so whether the window says that it is there.
- *
- * It says so in two ways: it is shorter than it was with no keyboard over it, or the visual viewport is shorter than
- * the window. A keyboard that floats over the window does neither, and covers a part of it all the same.
- */
-export function madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse }) {
-  const dropped = rest > 0 && height < rest - 100;
-  const covered = viewportHeight !== undefined && viewportHeight < innerHeight - 100;
-  const cramped = coarse === true && availHeight !== undefined && innerHeight < availHeight * 0.72;
-
-  return dropped || covered || cramped;
-}
-
-/**
- * Whether a soft keyboard has the window, and so whether the row of keys that it has not got belongs above it.
- *
- * A keyboard that floats over the window makes no room and says nothing about itself, so `screen` is the page's own
- * word for having found one: no room where a keyboard belongs, a key that only a keyboard on the screen could have
- * sent, or the geometry that Chrome on Android reports for one.
- */
-export function keyboardShown({
-  height,
-  rest,
-  viewportHeight,
-  innerHeight,
-  availHeight,
-  coarse,
-  typing,
-  wasUp,
-  screen = false,
-}) {
-  const room = madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse });
-
-  return (room || screen === true) && (typing === true || wasUp === true);
-}
-
-/**
  * Which arrow key a drag points to: horizontal movement is favored over vertical by `verticalRatio`, so dragging
  * slightly off-axis along a line stays horizontal and moving up or down takes a deliberate pull.
  */
@@ -288,19 +241,14 @@ export class TerminalView {
   #reading = false;
 
   #onActivate;
-  #onSoftKey;
   #onKeymap;
 
-  constructor(
-    pocket,
-    { container, onState, onEnded, onActivate, onSoftKey, onKeymap, target, forgetTarget },
-  ) {
+  constructor(pocket, { container, onState, onEnded, onActivate, onKeymap, target, forgetTarget }) {
     this.#pocket = pocket;
     this.#container = container;
     this.#onState = onState;
     this.#onEnded = onEnded ?? null;
     this.#onActivate = onActivate ?? null;
-    this.#onSoftKey = onSoftKey ?? null;
     this.#onKeymap = onKeymap ?? null;
     this.#target = target ?? (() => ({}));
     this.#forgetTarget = forgetTarget ?? (() => {});
@@ -386,12 +334,6 @@ export class TerminalView {
 
     on("rex-armed", (event) => {
       this.#publish({ armed: event.detail?.armed ?? {} });
-    });
-
-    // A key that only a keyboard on the screen could have sent, which may be one that floats over the window and
-    // leaves the window as tall as it was.
-    on("rex-soft-key", () => {
-      this.#onSoftKey?.();
     });
 
     // A Control+Shift chord completed with the row's armed modifiers: the code is the page's to answer.

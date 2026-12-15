@@ -5,15 +5,7 @@
 /** The version of `pocket` this module was written for. */
 export const pocketApi = 1;
 
-import {
-  ArrowPad,
-  TerminalView,
-  endedQuietly,
-  keyboardShown,
-  madeRoom,
-  restingHeight,
-  whereName,
-} from "./terminal.js";
+import { ArrowPad, TerminalView, endedQuietly, whereName } from "./terminal.js";
 import { NEW_SESSION_ICON, PickerPage, chosen, targetKeyOf } from "./picker.js";
 
 /** A prompt, as a 24×24 stroked path like the app's own icons. */
@@ -79,151 +71,42 @@ function saidOf(state) {
 }
 
 /**
- * Whether a soft keyboard has the window, and so whether the row of keys that it has not got belongs above it.
+ * Whether the terminal's own field is taking keys on a device that types with a keyboard on its screen, and so whether
+ * the row of keys that such a keyboard has not got belongs on the page.
  *
- * A keyboard either takes a keyboard's worth of height -- the drop from the window at rest -- or covers the window
- * without changing it, which is what a phone does. The third way is for a page that opens while the keyboard is already
- * up, when there is no drop to see: a window on a touch screen that is much shorter than the screen.
+ * A soft keyboard has no Escape and no Control, so the row belongs where one is typing. What a page can know about it
+ * is the focus of the field that the keyboard types into: a browser brings a keyboard up for a field that takes the
+ * focus, and takes it away when the focus goes. Chrome on Android would also say where its keyboard is, but a page
+ * that asks the app to shrink for the keyboard -- `interactive-widget=resizes-content` -- gets a zero rect under an
+ * open keyboard, so that answer describes the browser's mode rather than the keys.
  *
- * The page answers this: the row belongs above the keyboard whose keys the shell takes, and not above one that another
- * box of the app asked for.
+ * A device whose pointer is fine has a keyboard under the person's hands, and every key already: the row stays away.
+ * One tap on the bar's keyboard button decides the row for the sessions where the focus is not the whole story, such
+ * as a keyboard that floats over the window and covers the field without taking its focus.
  */
-function useSoftKeyboard(pocket) {
-  const { useEffect, useRef, useState } = pocket;
-  const [up, setUp] = useState(false);
-  const resting = useRef(0);
-  const wasUp = useRef(false);
-  // A keyboard that the window did not make room for, such as one that floats over it: the only word for that one is
-  // a key that no press came before, which the terminal says as a soft key.
-  const screen = useRef(false);
+function useTypingField(pocket) {
+  const { useEffect, useState } = pocket;
+  const [typing, setTyping] = useState(false);
 
   useEffect(() => {
-    if (navigator.maxTouchPoints === 0) return;
+    // The focus arrives and leaves as an event of the document: the field is inside the terminal that draws it.
+    const update = () =>
+      setTyping(
+        globalThis.matchMedia?.("(pointer: coarse)").matches === true &&
+          document.activeElement?.classList.contains("gt-input") === true,
+      );
 
-    const typing = () => document.activeElement?.classList.contains("gt-input") === true;
-    const coarse = () => globalThis.matchMedia("(pointer: coarse)").matches;
-
-    const width = { current: window.innerWidth };
-
-    /** What the window says about a keyboard: how tall it is, how tall it was, and the screen that it is in. */
-    const facts = () => {
-      const viewport = window.visualViewport;
-
-      return {
-        height: Math.min(window.innerHeight, viewport?.height ?? window.innerHeight),
-        rest: resting.current,
-        viewportHeight: viewport?.height,
-        innerHeight: window.innerHeight,
-        availHeight: globalThis.screen?.availHeight,
-        coarse: coarse(),
-      };
-    };
-
-    const check = () => {
-      const up = keyboardShown({
-        ...facts(),
-        typing: typing(),
-        wasUp: wasUp.current,
-        screen: screen.current,
-      });
-
-      wasUp.current = up;
-      setUp(up);
-    };
-
-    const remember = () => {
-      resting.current = restingHeight(resting.current, {
-        height: window.innerHeight,
-        width: window.innerWidth,
-        lastWidth: width.current,
-        typing: typing(),
-      });
-      width.current = window.innerWidth;
-    };
-
-    const onResize = () => {
-      remember();
-      check();
-    };
-    /*
-     * A keyboard that floats over the window makes no room in it, and a page has no other word for one before the
-     * first key. So the focus of the terminal's own field is the question, and the window still being as tall as it
-     * was a moment later is the answer: a keyboard that belongs under the window has made it shorter by then.
-     */
-    let waiting = 0;
-    const onFocusIn = (event) => {
-      check();
-
-      clearTimeout(waiting);
-
-      const field = event.target;
-
-      if (!(field instanceof Element) || !field.classList.contains("gt-input")) return;
-      if (!coarse()) return;
-
-      waiting = setTimeout(() => {
-        if (!typing() || madeRoom(facts())) return;
-
-        screen.current = true;
-
-        check();
-      }, 350);
-    };
-
-    const onFocusOut = () =>
-      setTimeout(() => {
-        // A keyboard goes with the focus of the field that it was typing in, and a page that says nothing about
-        // it after that says that it has gone.
-        clearTimeout(waiting);
-        screen.current = false;
-
-        check();
-      }, 0);
-
-    /*
-     * Chrome on Android says where the keyboard is -- a floating one is a rect of its own -- and says when it has
-     * gone. It does not say which kind of keyboard it is, and neither does a press: the iPhone's glass keys arrive
-     * naming their character and a code, like a keyboard under a person's hands. So a press never puts the row
-     * away; when the keyboard has gone, the geometry is the word, and until then the person's tap on the bar's
-     * button is.
-     */
-    const board = globalThis.navigator?.virtualKeyboard;
-    const onGeometry = () => {
-      screen.current = (board?.boundingRect?.height ?? 0) > 0 && typing();
-
-      check();
-    };
-
-    resting.current = window.innerHeight;
-
-    window.addEventListener("resize", onResize);
-    window.visualViewport?.addEventListener("resize", check);
-    document.addEventListener("focusin", onFocusIn);
-    document.addEventListener("focusout", onFocusOut);
-    board?.addEventListener?.("geometrychange", onGeometry);
+    update();
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
 
     return () => {
-      window.removeEventListener("resize", onResize);
-      window.visualViewport?.removeEventListener("resize", check);
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("focusout", onFocusOut);
-      board?.removeEventListener?.("geometrychange", onGeometry);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("focusout", update);
     };
   }, []);
 
-  /**
-   * Brings the row up for a key that only a keyboard on the screen could have sent.
-   *
-   * A keyboard that floats over the window changes nothing that a page can measure, so a person who types on one has
-   * said the only thing there is to say.
-   */
-  const raise = () => {
-    screen.current = true;
-    wasUp.current = true;
-    setUp(true);
-  };
-
-  return [up, raise];
+  return typing;
 }
 
 /** One leaf pane inside a split-pane layout tree: owns its own TerminalView for its Rex block. */
@@ -239,7 +122,6 @@ function SplitLeaf({
   onClosePane,
   onLayoutChange,
   onRefresh,
-  onSoftKey,
   onKeymap,
 }) {
   const { html, useEffect, useRef, useState } = pocket;
@@ -270,7 +152,6 @@ function SplitLeaf({
         onRefresh?.();
       },
       onActivate: () => onActivate?.(block, view),
-      onSoftKey: () => onSoftKey?.(),
       onKeymap: (detail) => onKeymap?.(detail),
       target: () => ({ host: hostKey, session: sessionId, block }),
       forgetTarget: () => {},
@@ -343,7 +224,6 @@ function SplitTree({
   onClosePane,
   onLayoutChange,
   onRefresh,
-  onSoftKey,
   onKeymap,
 }) {
   const { html } = pocket;
@@ -364,7 +244,6 @@ function SplitTree({
       onClosePane=${onClosePane}
       onLayoutChange=${onLayoutChange}
       onRefresh=${onRefresh}
-      onSoftKey=${onSoftKey}
       onKeymap=${onKeymap}
     />`;
   }
@@ -387,7 +266,6 @@ function SplitTree({
         onClosePane=${onClosePane}
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
-        onSoftKey=${onSoftKey}
         onKeymap=${onKeymap}
       />
     </div>
@@ -404,7 +282,6 @@ function SplitTree({
         onClosePane=${onClosePane}
         onLayoutChange=${onLayoutChange}
         onRefresh=${onRefresh}
-        onSoftKey=${onSoftKey}
         onKeymap=${onKeymap}
       />
     </div>
@@ -531,7 +408,7 @@ function TerminalPage({
 
   const [state, setState] = useState({});
   const [dismissed, setDismissed] = useState(null);
-  const [keyboard, raiseRow] = useSoftKeyboard(pocket);
+  const typing = useTypingField(pocket);
   const box = useRef(null);
 
   const made = useRef(null);
@@ -791,7 +668,6 @@ function TerminalPage({
         // is left moves the view when the split is left.
         if (!splitNow.current) void made.current?.switchPane(left[0].block);
       },
-      onSoftKey: () => raiseRow(),
       onKeymap: (detail) => shortcutNow.current?.(detail?.code),
       target: () => (ownFirst.current ? ownTarget() : target()),
       forgetTarget: () => forgetTarget(),
@@ -958,12 +834,11 @@ function TerminalPage({
   const ctrl = arm("ctrl");
 
   const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-  // Whether the row shows: what a person taps in the bar stands until they tap it again, and until then the keyboard
-  // that the page believes is up decides. Belief is a guess -- a floating keyboard makes no room in the window, and
-  // a phone keyboard's coming and going can drop it mid-typing -- so one tap on the bar's keyboard button pins the
-  // row either way, against the keyboard coming or going after it.
+  // Whether the row shows: what a person taps in the bar stands until they tap it again, and until then the focus of
+  // the terminal's own field decides. One tap on the bar's keyboard button pins the row either way, which is the
+  // escape hatch for a keyboard that the focus does not follow.
   const [barChoice, setBarChoice] = useState(null);
-  const showAccessory = barChoice ?? keyboard;
+  const showAccessory = barChoice ?? typing;
   const pasteClip = once(() => void view()?.pasteFromClipboard());
 
   const statusClass = state.connecting
@@ -1018,7 +893,7 @@ function TerminalPage({
   };
 
   return html`<div
-    class="gt-page ${showAccessory ? "has-accessory" : ""} ${keyboard ? "has-keyboard" : ""}"
+    class="gt-page ${showAccessory ? "has-accessory" : ""} ${typing ? "is-typing" : ""}"
   >
     <div class="gt-bar">
       <div class="gt-actions">
@@ -1098,7 +973,6 @@ function TerminalPage({
               onClosePane=${(block) => void closePaneAt(block)}
               onLayoutChange=${handleLeafLayoutChange}
               onRefresh=${() => void made.current?.refreshPanes()}
-              onSoftKey=${raiseRow}
               onKeymap=${(detail) => shortcutNow.current?.(detail?.code)}
             />`
           : null

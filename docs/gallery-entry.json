@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "3e24405932303be17ad9a5ea4f1ede194bd51956",
+        "commit": "061200217be027531ee488aedb585cb4c3ea17a2",
         "path": "extensions"
     },
     "files": [
@@ -34,18 +34,18 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "303f4c5eac1dca251f38b9433796b8aef20d8ae83173d550f6a9dcb85c81dc04",
-            "size": 52611
+            "sha256": "660e3e4fa358d7aeefe7adff3826e63652fb91c7199cb4c11b909d577a61b079",
+            "size": 48820
         },
         {
             "name": "rex/rex-terminal.js",
-            "sha256": "52e00a7dec8819a55f2a4cd7ea22f04d167e3c35dea5d151271573565a6266c6",
-            "size": 32325
+            "sha256": "f7fb2c9d39fbfc54f67584c42609b6de089c12d3d1e78fafe418da9f8b92a691",
+            "size": 31129
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "b7b580776687fd0d1cd681db5146cf3a2b904c053bfec7d91facc85daebd6d65",
-            "size": 28590
+            "sha256": "2e183aa61ef19ea08000603943fc1296f002067f2096f62d23d592b4038cbf8f",
+            "size": 26554
         },
         {
             "name": "rex/picker.js",
@@ -54,8 +54,8 @@
         },
         {
             "name": "rex/terminal.css",
-            "sha256": "4f1cdeef90a5af2c13346978401f7eb08a46d3e07acf73388f6b8aa879fd74d2",
-            "size": 33541
+            "sha256": "46053afcaae1733922ac7b550eaf07b73a64c1be0fd55738526819060a4d1340",
+            "size": 34541
         },
         {
             "name": "rex/xterm.js",

@@ -610,9 +610,10 @@
 }
 
 /*
- * The row above a phone's keyboard: the keys that a soft keyboard has not got. It follows that keyboard while it is
- * up, until the person decides otherwise from the bar's keyboard button: with a keyboard of its own, the person has
- * every key already, and the button stands until they tap it again.
+ * The row above a phone's keyboard: the keys that a soft keyboard has not got. It stands at the bottom of the page in
+ * the page's own flow, so it rides above whatever the app put under the page -- a keyboard, when the app shrank the
+ * page for one -- and takes one line of it while the terminal's field has the focus. One tap on the bar's keyboard
+ * button decides it instead, and that choice stands until the person taps it again.
  */
 .gt-keys {
     display: flex;
@@ -623,18 +624,31 @@
 }
 
 /*
- * With a soft keyboard up, the safe-area inset is already spent below this page: the keyboard's own bar stands there,
- * and iOS keeps reporting the inset while the keyboard is up, so counting it here as well would double it -- the home
- * indicator's space again, between these keys and that bar. The bottom padding instead mirrors the space above the
- * row -- the page's gap plus this row's top padding -- so the gaps above and below the row match. What the
- * keyboard's own bar adds below that is its own spacing, not this page's to give.
+ * The page is the box that the app gives it, and the app keeps a frame of its own under that box: the panel pads its
+ * bottom by 14px and the safe-area inset, and a phone keeps reporting the inset while a keyboard is up. Above a
+ * keyboard that frame is a band of nothing between the row and the keys: 48px of it under the row, so the pill stood
+ * 57px above the keys where the gap over it was 9px. While the terminal is taking keys the page is that frame taller
+ * than its box, so the row's own padding is the whole of the space under the row, and the page still ends at the
+ * frame's own edge: the box has nothing to scroll.
  */
-.gt-page.has-keyboard .gt-keys {
+.gt-page.is-typing {
+    height: calc(100% + 14px + env(safe-area-inset-bottom, 0px));
+}
+
+/*
+ * While the terminal is taking keys, the row stands at the bottom of the page, above whatever the app put there: a
+ * keyboard's own bar, or the edge of the box. The safe-area inset is already spent below this page in that state --
+ * the keyboard's bar stands there, and iOS keeps reporting the inset while a keyboard is up, so counting it here as
+ * well would double it, the home indicator's space again between these keys and that bar. The bottom padding instead
+ * mirrors the space above the row -- the page's gap plus this row's top padding -- so the gaps above and below the row
+ * match. What the keyboard's own bar adds below that is its own spacing, not this page's to give.
+ */
+.gt-page.is-typing .gt-keys {
     padding-bottom: calc(0.5rem + 4px);
 }
 
 @media (max-width: 599px) {
-    .gt-page.has-keyboard .gt-keys {
+    .gt-page.is-typing .gt-keys {
         padding-bottom: calc(0.3rem + 4px);
     }
 }
