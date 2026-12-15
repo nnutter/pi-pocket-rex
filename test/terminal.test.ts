@@ -1,82 +1,19 @@
 /**
- * The arithmetic of the page against a keyboard that covers the window rather than changing it.
+ * The small pure functions behind the terminal's page: the names in its bar, which keys its pads and modifiers stand
+ * for, and the parts of its own drawing that a test can hold without a browser.
  *
- * The page puts this number on the screen in a browser, and `browser.test.ts` holds it there against a real shell. This
- * one keeps the arithmetic honest where a browser does not go: a box that begins above the part that a keyboard leaves,
- * and a keyboard that covers all of it.
+ * What the page does with a keyboard is a question for a browser, and `browser.test.ts` asks it there.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  ArrowPad,
-  arrowDirection,
-  keyboardShown,
-  madeRoom,
-  roomHeight,
-  tabletKeyboardHeight,
-  visibleHeight,
-  whereName,
-} from "../extensions/rex/terminal.js";
+import { ArrowPad, arrowDirection, whereName } from "../extensions/rex/terminal.js";
 import {
   clampFontSize,
   decodeBase64Bytes,
   isTerminalReply,
   TouchPan,
 } from "../extensions/rex/rex-terminal.js";
-
-describe("the part of a box that is in sight", () => {
-  test("is the whole box when the window is not covered", () => {
-    expect(visibleHeight({ top: 0, bottom: 800 }, { top: 0, height: 800 })).toBe(800);
-  });
-
-  test("ends where the keyboard begins", () => {
-    expect(visibleHeight({ top: 0, bottom: 800 }, { top: 0, height: 500 })).toBe(500);
-  });
-
-  test("begins where the part that is left begins, when a box starts above it", () => {
-    expect(visibleHeight({ top: 0, bottom: 800 }, { top: 200, height: 300 })).toBe(300);
-  });
-
-  test("is nothing when the keyboard covers the whole box", () => {
-    expect(visibleHeight({ top: 0, bottom: 800 }, { top: 0, height: 0 })).toBe(0);
-    expect(visibleHeight({ top: 900, bottom: 1000 }, { top: 0, height: 800 })).toBe(0);
-  });
-
-  test("keeps a box that fits inside the part that is left, and no more", () => {
-    expect(visibleHeight({ top: 100, bottom: 300 }, { top: 0, height: 800 })).toBe(200);
-  });
-});
-
-describe("the room that the window leaves the page", () => {
-  test("is the whole box when the window shows all of it", () => {
-    expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 800 })).toBe(600);
-  });
-
-  test("ends above the row of keys that a tablet keeps under the window", () => {
-    // A hardware keyboard on an Android tablet leaves a row of keys there, and the window stays as tall as it was.
-    expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 552 })).toBe(552);
-  });
-
-  test("is nothing to add up when the window has no visual viewport", () => {
-    expect(roomHeight({ top: 0, bottom: 600 }, null)).toBeNull();
-  });
-
-  test("is the box again when a person has zoomed into the window", () => {
-    expect(roomHeight({ top: 0, bottom: 600 }, { top: 0, height: 300, scale: 2 })).toBeNull();
-  });
-});
-
-describe("a tablet keyboard that the viewport never heard of", () => {
-  test("is allowed for portrait and landscape, at the upper end", () => {
-    expect(tabletKeyboardHeight({ width: 820, height: 1180 })).toBe(400);
-    expect(tabletKeyboardHeight({ width: 1180, height: 820 })).toBe(360);
-  });
-
-  test("is nothing on a phone, whose keyboard shrinks the viewport itself", () => {
-    expect(tabletKeyboardHeight({ width: 390, height: 844 })).toBe(0);
-  });
-});
 
 describe("the name in the bar", () => {
   test("names the session and the window that the terminal shows, and not the pane", () => {
@@ -175,61 +112,6 @@ function compositionRule(): string {
 
   return /\.rex-term-inner\s+\.xterm\s+\.composition-view\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
 }
-
-describe("the room that a keyboard makes in the window", () => {
-  const window = {
-    height: 900,
-    rest: 900,
-    viewportHeight: 900,
-    innerHeight: 900,
-    availHeight: 1000,
-    coarse: true,
-  };
-
-  test("is none while the window is as tall as it was", () => {
-    // A keyboard that floats over the window is this: nothing about the window says that it is there.
-    expect(madeRoom(window)).toBe(false);
-  });
-
-  test("is what a keyboard took from the window's own height", () => {
-    expect(madeRoom({ ...window, height: 700 })).toBe(true);
-  });
-
-  test("is what a visual viewport leaves", () => {
-    expect(madeRoom({ ...window, viewportHeight: 500 })).toBe(true);
-  });
-});
-
-describe("the row of keys that a soft keyboard has not got", () => {
-  // A window that no keyboard has changed: 900 tall, and the screen above it says the same.
-  const window = {
-    height: 900,
-    rest: 900,
-    viewportHeight: 900,
-    innerHeight: 900,
-    availHeight: 1000,
-    coarse: true,
-    typing: true,
-    wasUp: false,
-  };
-
-  test("belongs above a keyboard that floats over a window it did not change", () => {
-    expect(keyboardShown({ ...window, screen: true })).toBe(true);
-  });
-
-  test("belongs above a keyboard that made the window shorter", () => {
-    expect(keyboardShown({ ...window, height: 700, rest: 900 })).toBe(true);
-    expect(keyboardShown({ ...window, viewportHeight: 500 })).toBe(true);
-  });
-
-  test("stays away for a hardware keyboard, which changes nothing and sends presses", () => {
-    expect(keyboardShown({ ...window, screen: false })).toBe(false);
-  });
-
-  test("stays away from a field that is not the terminal's", () => {
-    expect(keyboardShown({ ...window, screen: true, typing: false })).toBe(false);
-  });
-});
 
 describe("the words a keyboard is still composing", () => {
   test("are drawn in the terminal's own colors, not xterm's black on white", () => {

@@ -278,7 +278,6 @@ export class RexTerminalElement extends BaseElement {
   #cols = 80;
   #rows = 24;
   #armed = { ctrl: false, alt: false, shift: false };
-  #pressed = false;
   #pinchStartDist = 0;
   #pinchStartFont = DEFAULT_FONT;
   #pan = new TouchPan();
@@ -413,12 +412,8 @@ export class RexTerminalElement extends BaseElement {
     // browser keep them, while Control always goes to the shell.
     term.attachCustomKeyEventHandler((event) => {
       /*
-       * A press that names its own key and says where it sits is a keyboard under a person's hands. A keyboard on
-       * the screen does not say where its keys sit: Android announces each one as an unnamed press (keyCode 229, no
-       * code), and some send only the text, with no press at all. The iPhone's glass keys are the exception that
-       * defeats the distinction -- WebKit gives them a character and a code alike -- so this only marks the text
-       * that follows as this press's own, and never decides the row by itself: the page does that from focus,
-       * geometry, and the person's tap.
+       * A press that names its own key and says where it sits is a keyboard under a person's hands, which is the one
+       * that a person types on when the screen keeps still: stop the coasting scrollback for it.
        */
       if (
         event.type === "keydown" &&
@@ -426,9 +421,7 @@ export class RexTerminalElement extends BaseElement {
         event.keyCode !== 229 &&
         event.code !== ""
       ) {
-        this.#pressed = true;
         this.#stopThrow();
-        this.#emit("rex-hard-key", {});
       }
 
       if (APPLE && event.metaKey) return false;
@@ -616,28 +609,14 @@ export class RexTerminalElement extends BaseElement {
         }
       };
 
-      /*
-       * Text that no press came before is text of the keyboard on the screen: a hardware keyboard sends the press
-       * first, and a keyboard on the screen sends only what it typed. That is the one thing a floating keyboard
-       * says about itself -- it covers the window without changing it, so nothing about the window tells the page
-       * that it is there -- and it is what keeps the row of keys that a soft keyboard has not got under it.
-       */
-      const onInput = () => {
-        if (!this.#pressed) this.#emit("rex-soft-key", {});
-
-        this.#pressed = false;
-      };
-
       textarea.addEventListener("focus", onFocus);
       textarea.addEventListener("blur", onBlur);
       textarea.addEventListener("paste", onPaste, true);
-      textarea.addEventListener("input", onInput);
 
       this.#stops.push(() => {
         textarea.removeEventListener("focus", onFocus);
         textarea.removeEventListener("blur", onBlur);
         textarea.removeEventListener("paste", onPaste, true);
-        textarea.removeEventListener("input", onInput);
       });
     }
 

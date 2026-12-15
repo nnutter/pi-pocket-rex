@@ -149,14 +149,17 @@ Command belongs to Pi Pocket on an Apple keyboard; Control is the shell's everyw
 
 A soft keyboard has no Escape and no Control, so the panel puts a row above it: a round Control, a band of keys that scrolls sideways, and a round arrow-movement pad (hold and drag to step the cursor, or drag farther to repeat while held).
 Tapping a modifier arms it for the next key, whether that is one of the row's or a letter of the keyboard below.
-The keyboard button in the panel's bar shows the row and hides it, and either choice stands until it is tapped again, whatever the page believes about the keyboard -- a floating keyboard, or a phone's that covers the window, can make that belief wrong, and the tap is then the only word that counts.
-Until a person taps it, the row waits for a keyboard that is on the screen, which the page knows three ways: a window that a keyboard made shorter, the geometry that Chrome on Android reports for one (a floating keyboard has a rect of its own), and the focus of the terminal's own field in a window that a keyboard left as tall as it was, which is what a keyboard that floats over the window does.
-A press alone never puts the row away: a keyboard under a person's hands names its key and where it sits, but the iPhone's glass keys arrive naming their character and a code alike, so the two cannot be told apart by their presses.
-So a row that a keyboard on the screen raised goes when the focus does or when Chrome says that the keyboard has gone -- unless the person has tapped the keyboard button in the panel's bar, in which case their choice stands.
+The row sits at the bottom of the page, in the page's own flow rather than on top of it, and it is up while the terminal's own field has the focus on a device with a coarse pointer: a browser brings the keyboard up for a field that takes the focus, so the row rides just above the keys.
+The app keeps a frame of its own under the page -- 14px, and the home indicator's inset, which a phone keeps reporting while a keyboard is up -- and the page grows by that frame while the row is up, so the space under the row is the space over it; with the frame left in place the row floated a band of nothing above the keys, some six times the gap over it.
+It keeps one line of the page while that focus stays, even with the keyboard put away, as the app's own composer takes one.
+The keyboard button in the panel's bar decides the row instead, and either choice stands until it is tapped again -- the way to put the row away while typing, or to have it with a keyboard that floats over the window.
+Nothing measures the keyboard: Pi Pocket asks the browser to shrink the page for it (`interactive-widget=resizes-content`), so the page is the height of the box above the keys and the terminal refits itself to that box.
+Chrome on Android says where its keyboard is, but a page that asks to be resized for the keyboard reads a zero rect under an open one, so this page does not use that answer.
 
-iOS covers the window with its keyboard instead of giving it room, so a screen as tall as the window would keep the line
-being typed behind the keyboard.
-While the row is up, the page is as tall as the part of the window that the keyboard leaves, and the shell gets the rows that fit there.
+**Where the box ends.** A browser that shrinks the page for its keyboard puts that box's bottom edge on the keyboard's own bar, and the row stands on that edge.
+Where a window does not shrink its page for the keyboard, the box keeps the window's height and the bottom of the panel -- the row, and the last lines of the screen -- can stand behind the keys: some iPad windows report no keyboard at all, and neither does a keyboard that floats over the window.
+The page does not fake a fix by measuring the visual viewport: a page that set its own height from that measurement disagreed with the app, and a keyboard that floats over the window left it short with nothing under it.
+The bar's keyboard button puts the row away wherever a covered row is in the way, and a browser's own scrolling of the focused field is what keeps the line being typed in sight.
 
 A wheel, or a finger that travels down the screen, moves the view through the scrollback.
 A finger that leaves quickly throws the view on, and it coasts to a stop.
@@ -235,7 +238,7 @@ Run them on a machine that has it, with `mise run test`.
 holds a person's sessions:** a test types `exit` into a shell, and a server started with `--exit-empty` destroys the session that is left with nothing in it.
 The preview runs under Bun, which cannot open the Unix socket that a Rex server listens on by default, so it uses a TCP listener that only the machine can reach; `REX_PREVIEW_LOCAL` points it at another server instead.
 
-`test/browser.test.ts` drives the page in Chromium with Puppeteer: a tap is a real touch, a soft keyboard is a viewport that lost a keyboard's worth of height, and a shell is a real shell in a real Rex. `CHROME_PATH` names the browser; the default is the Chromium that Pi Pocket keeps for its own browser panel.
+`test/browser.test.ts` drives the page in Chromium with Puppeteer: a tap is a real touch that puts the focus in the terminal's field, a soft keyboard is a viewport that lost a keyboard's worth of height, and a shell is a real shell in a real Rex. `CHROME_PATH` names the browser; the default is the Chromium that Pi Pocket keeps for its own browser panel.
 
 `test/fake-rex.ts` is a Rex server for tests: the welcome, the hello, the methods these tests use, and a data connection that a test pushes bytes into. `test/fake-web.ts` is the same idea for Pi Pocket's `Web`: it records what the module sends and lets a test call its routes.
 

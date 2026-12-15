@@ -324,33 +324,47 @@ describe("a pane of a window that holds another", () => {
     });
   }, 40_000);
 
-  test("a tablet keyboard that made no room still leaves the row above it", async () => {
+  test("the row stands at the bottom of the page while the terminal has the focus", async () => {
     await withPreview(async (page) => {
       await page.click(".gt-view");
       await settle(900);
 
-      const bottom = await page.evaluate(
-        () => document.querySelector(".gt-keys")?.getBoundingClientRect().bottom ?? null,
-      );
+      const row = await page.evaluate(() => {
+        const pageEl = document.querySelector(".gt-page") as HTMLElement;
+        const keys = document.querySelector(".gt-keys");
 
-      // The harness screen is a tablet by the size cut, landscape: 360 comes off a 700 tall window, and the
-      // viewport here never shrinks for a keyboard at all, as an iPad's does not.
-      expect(bottom).not.toBeNull();
-      expect(bottom!).toBeLessThan(700 - 300);
+        if (keys === null) return null;
 
-      // And the space below the row matches the space above it: the screen's border to the row's top, and the
-      // row's own bottom (the round Control's) to the row's bottom padding.
+        return {
+          height: pageEl.style.height,
+          box: Math.round(pageEl.getBoundingClientRect().bottom),
+          keys: Math.round(keys.getBoundingClientRect().bottom),
+          // The edge of the box that the app hands the page, which is where a keyboard's own bar stands.
+          room: Math.round(window.innerHeight),
+        };
+      });
+
+      // The row is up because the terminal's own field took the focus. No script sets the page's height: the page takes
+      // the box that the app gives it, and the frame that the app keeps under that box, in its own stylesheet.
+      expect(row).not.toBeNull();
+      expect(row!.height).toBe("");
+      expect(row!.keys).toBe(row!.box);
+      expect(row!.box).toBeGreaterThanOrEqual(row!.room - 1);
+      expect(row!.box).toBeLessThanOrEqual(row!.room);
+
+      // And the space below the row matches the space above it, measured to the edge of that box rather than to the
+      // row's own: the app's frame stands under the row, and a page that left it there floated the row above the keys.
       const gaps = await page.evaluate(() => {
         const border = document.querySelector(".rex-term-host")?.getBoundingClientRect();
-        const keys = document.querySelector(".gt-keys")?.getBoundingClientRect();
         const control = document.querySelector(".gt-key.gt-round")?.getBoundingClientRect();
 
-        if (!border || !keys || !control) return null;
+        if (!border || !control) return null;
 
-        return { above: control.top - border.bottom, below: keys.bottom - control.bottom };
+        return { above: control.top - border.bottom, below: window.innerHeight - control.bottom };
       });
 
       expect(gaps).not.toBeNull();
+      expect(gaps!.above).toBeGreaterThan(0);
       expect(Math.abs(gaps!.below - gaps!.above)).toBeLessThanOrEqual(2);
     });
   }, 40_000);

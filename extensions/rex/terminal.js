@@ -6,52 +6,6 @@ import "./rex-terminal.js";
 import { targetKeyOf } from "./picker.js";
 
 /**
- * How much of a box is in sight: the box, and the part of the window that a keyboard leaves.
- *
- * A phone's keyboard does not change the window -- it covers the lower part of it -- so a box that runs to the bottom of
- * the window reaches below what a person can see. The visual viewport is the part that is left, and a box that is as
- * tall as the two share keeps its last line above the keyboard, where the line being typed can be read.
- */
-export function visibleHeight({ top, bottom }, { top: viewTop, height: viewHeight }) {
-  return Math.max(0, Math.min(bottom, viewTop + viewHeight) - Math.max(top, viewTop));
-}
-
-/**
- * How tall a page is, in the box that the app gives it, when the window shows less of that box than the box is tall.
- *
- * A keyboard does not always make the window shorter: a phone's keyboard covers the lower part of the window, and so
- * does the row of keys that an Android tablet keeps under it while a hardware keyboard is on. The page is still as tall
- * as the window, and the lines behind that row are lines that a person cannot see. The visual viewport is the part
- * that is left, so a page that is as tall as the two share keeps its last line above the row. A window with no visual
- * viewport is one whose own height follows the keyboard, and whose box already does: there is nothing to add up, which
- * is what `null` says. Nor is a window that a person has zoomed into one that a keyboard covers: it shows a part of the
- * page because it is close to it, and the box is the box.
- */
-export function roomHeight(box, view) {
-  if (view === null || view === undefined) return null;
-  if (Math.abs((view.scale ?? 1) - 1) > 0.01) return null;
-
-  const height = visibleHeight(box, view);
-
-  return height > 0 ? height : null;
-}
-
-/**
- * How tall a tablet's docked on-screen keyboard covers, the upper end of it with its predictive bar, by the
- * screen's orientation -- or 0 where no such allowance is the page's to make. Some windows (an iPad's, in
- * Safari and the home-screen app alike) do not shrink the visual viewport for a keyboard at all and do not
- * scroll either, so nothing measuring the viewport learns its height: that a keyboard is up is known only from
- * the focus of the terminal's field. A phone's screen is under the size cut here, and its keyboard shrinks the
- * viewport itself. No pointer query gates this: an iPad reports a fine pointer whether or not one is attached,
- * and a hardware keyboard's own bar is covered by the same allowance, which only leaves a gap above it.
- */
-export function tabletKeyboardHeight({ width, height }) {
-  if (Math.min(width, height) < 600) return 0;
-
-  return height >= width ? 400 : 360;
-}
-
-/**
  * What the bar calls the terminal: the session and the window that it shows, and not the pane, whose name is the
  * program's. A window that has no name of its own falls back to the program's name in it, and a terminal that a page
  * has not opened yet is connecting rather than a terminal that cannot be named.
@@ -74,53 +28,6 @@ export function endedQuietly(state) {
   if (typeof state.signal === "string" && state.signal !== "") return false;
 
   return state.exitCode === null || state.exitCode === undefined || state.exitCode >= 0;
-}
-
-/**
- * The height of the window with no keyboard over it.
- */
-export function restingHeight(previous, { height, width, lastWidth, typing }) {
-  if (width !== lastWidth) return height;
-  if (typing) return previous;
-
-  return previous === 0 ? height : Math.max(previous, height);
-}
-
-/**
- * Whether a keyboard made room in the window, and so whether the window says that it is there.
- *
- * It says so in two ways: it is shorter than it was with no keyboard over it, or the visual viewport is shorter than
- * the window. A keyboard that floats over the window does neither, and covers a part of it all the same.
- */
-export function madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse }) {
-  const dropped = rest > 0 && height < rest - 100;
-  const covered = viewportHeight !== undefined && viewportHeight < innerHeight - 100;
-  const cramped = coarse === true && availHeight !== undefined && innerHeight < availHeight * 0.72;
-
-  return dropped || covered || cramped;
-}
-
-/**
- * Whether a soft keyboard has the window, and so whether the row of keys that it has not got belongs above it.
- *
- * A keyboard that floats over the window makes no room and says nothing about itself, so `screen` is the page's own
- * word for having found one: no room where a keyboard belongs, a key that only a keyboard on the screen could have
- * sent, or the geometry that Chrome on Android reports for one.
- */
-export function keyboardShown({
-  height,
-  rest,
-  viewportHeight,
-  innerHeight,
-  availHeight,
-  coarse,
-  typing,
-  wasUp,
-  screen = false,
-}) {
-  const room = madeRoom({ height, rest, viewportHeight, innerHeight, availHeight, coarse });
-
-  return (room || screen === true) && (typing === true || wasUp === true);
 }
 
 /**
@@ -334,19 +241,14 @@ export class TerminalView {
   #reading = false;
 
   #onActivate;
-  #onSoftKey;
   #onKeymap;
 
-  constructor(
-    pocket,
-    { container, onState, onEnded, onActivate, onSoftKey, onKeymap, target, forgetTarget },
-  ) {
+  constructor(pocket, { container, onState, onEnded, onActivate, onKeymap, target, forgetTarget }) {
     this.#pocket = pocket;
     this.#container = container;
     this.#onState = onState;
     this.#onEnded = onEnded ?? null;
     this.#onActivate = onActivate ?? null;
-    this.#onSoftKey = onSoftKey ?? null;
     this.#onKeymap = onKeymap ?? null;
     this.#target = target ?? (() => ({}));
     this.#forgetTarget = forgetTarget ?? (() => {});
@@ -432,12 +334,6 @@ export class TerminalView {
 
     on("rex-armed", (event) => {
       this.#publish({ armed: event.detail?.armed ?? {} });
-    });
-
-    // A key that only a keyboard on the screen could have sent, which may be one that floats over the window and
-    // leaves the window as tall as it was.
-    on("rex-soft-key", () => {
-      this.#onSoftKey?.();
     });
 
     // A Control+Shift chord completed with the row's armed modifiers: the code is the page's to answer.

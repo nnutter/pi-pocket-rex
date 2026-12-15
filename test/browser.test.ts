@@ -118,7 +118,10 @@ function settle(page: Page, ms = 250): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** The keys arrive, and the keyboard with them: a phone takes a keyboard's worth of the window. */
+/**
+ * A person taps the terminal, and the keys arrive with the keyboard: the terminal's own field has the focus, and a
+ * phone takes a keyboard's worth of the window.
+ */
 async function keyboardUp(page: Page): Promise<void> {
   await tap(page, ".gt-screen");
   await page.setViewport({
@@ -140,54 +143,6 @@ async function keyboardDown(page: Page): Promise<void> {
     deviceScaleFactor: 2,
   });
   await settle(page, 400);
-}
-
-/**
- * A phone whose keyboard covers the window instead of giving it room, which is how iOS does it: the page is still laid
- * out as tall as the window, and only the visual viewport gets shorter. Chromium changes the window itself for a
- * keyboard, as Android does, so this phone is given a visual viewport that a test can shorten on its own.
- */
-async function openIPhone(): Promise<Page> {
-  const page = await browser.newPage();
-
-  await page.evaluateOnNewDocument(() => {
-    const view = new EventTarget() as EventTarget & Record<string, unknown>;
-
-    view.height = window.innerHeight;
-    view.width = window.innerWidth;
-    view.offsetTop = 0;
-    view.offsetLeft = 0;
-    view.pageTop = 0;
-    view.pageLeft = 0;
-    view.scale = 1;
-
-    Object.defineProperty(window, "visualViewport", { value: view, configurable: true });
-  });
-
-  await page.setViewport({
-    width: 390,
-    height: 844,
-    isMobile: true,
-    hasTouch: true,
-    deviceScaleFactor: 2,
-  });
-  await page.goto(`${URL_BASE}/`, { waitUntil: "networkidle2" });
-  await page.waitForSelector(".gt-panes .gt-row");
-  await settle(page, 400);
-
-  return page;
-}
-
-/** The keyboard of that phone: it covers the window down to this height, and says so as the visual viewport does. */
-async function keyboardCovers(page: Page, height: number): Promise<void> {
-  await page.evaluate((height) => {
-    const view = window.visualViewport as unknown as EventTarget & { height: number };
-
-    view.height = height;
-    view.dispatchEvent(new Event("resize"));
-    window.dispatchEvent(new Event("resize"));
-  }, height);
-  await settle(page, 600);
 }
 
 /**
@@ -426,7 +381,7 @@ describe("the tab of the app", () => {
 });
 
 describe("the row above a soft keyboard", () => {
-  test("comes up with the keyboard, and stays while the keyboard has the room", async () => {
+  test("comes up when the terminal takes the focus, and goes when it gives it up", async () => {
     const page = await openPhone();
 
     try {
@@ -435,39 +390,32 @@ describe("the row above a soft keyboard", () => {
       await keyboardUp(page);
 
       expect(await rowShown(page)).toBe(true);
-    } finally {
-      await page.close();
-    }
-  }, 30_000);
 
-  test("stays when the keys leave the terminal for a moment, and the window resizes", async () => {
-    const page = await openPhone();
-
-    try {
-      await keyboardUp(page);
-      expect(await rowShown(page)).toBe(true);
-
-      // The keys leave for a button, and the window tells the page that it changed size, as an iPad's does.
-      await page.evaluate(() => {
-        (document.activeElement as HTMLElement | null)?.blur();
-        window.dispatchEvent(new Event("resize"));
-      });
+      // The focus leaves for the bar, and the row goes with it.
+      await page.evaluate(() => (document.querySelector(".gt-where-btn") as HTMLElement).focus());
       await settle(page, 300);
 
-      expect(await rowShown(page)).toBe(true);
+      expect(await rowShown(page)).toBe(false);
     } finally {
       await page.close();
     }
   }, 30_000);
 
-  test("goes when the keyboard's room comes back", async () => {
+  test("stays while the keys have the focus, whatever the window does", async () => {
     const page = await openPhone();
 
     try {
       await keyboardUp(page);
       expect(await rowShown(page)).toBe(true);
 
+      // The keyboard goes and the window gets its room back, and the keys are still the terminal's: the row keeps its
+      // line at the bottom of the page, as the conversation's own box does.
       await keyboardDown(page);
+
+      expect(await rowShown(page)).toBe(true);
+
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await settle(page, 300);
 
       expect(await rowShown(page)).toBe(false);
     } finally {
@@ -476,69 +424,47 @@ describe("the row above a soft keyboard", () => {
   }, 30_000);
 });
 
-describe("a keyboard that covers the window", () => {
+describe("the box that the app gives the page", () => {
   /**
-   * iOS gives the keyboard no room: the page is still as tall as the window, and the keyboard covers its lower part.
-   * A screen that is as tall as the window keeps the line being typed behind the keyboard, where it cannot be read.
-   * The page takes the height of the part that is left, so the screen ends above the keyboard, and the pty gets the
-   * rows that the smaller screen holds.
+   * A keyboard that takes no room from the window -- iOS covers the page with it and lays it out as tall as it was --
+   * leaves the page at the size of the app's box, and the last line of the screen can sit behind the keys. That is the
+   * app's own limit, and the same one that its conversation has. No script makes the page smaller for it: a page that
+   * measured the visual viewport and set its own height disagreed with whatever the app did next, and a floating
+   * keyboard left it short with nothing under it.
    */
-  test("the screen ends above the keyboard, with the rows that are left", async () => {
-    const page = await openIPhone();
+  test("the page keeps the box that the app gives it, with the row in its own flow", async () => {
+    const page = await openPhone();
 
     try {
-      const before = await page.$$eval(".gt-row", (rows) => rows.length);
-
       await tap(page, ".gt-screen");
-      await keyboardCovers(page, 420);
+      await settle(page, 400);
 
       const shown = await page.evaluate(() => {
-        const screen = document.querySelector(".gt-screen") as HTMLElement;
-        const keys = document.querySelector(".gt-keys") as HTMLElement | null;
-        const cursor = document.querySelector(".gt-cursor") as HTMLElement;
+        const pageEl = document.querySelector(".gt-page") as HTMLElement;
+        const box = pageEl.getBoundingClientRect();
+        const screen = (
+          document.querySelector(".gt-screen") as HTMLElement
+        ).getBoundingClientRect();
+        const keys = (document.querySelector(".gt-keys") as HTMLElement).getBoundingClientRect();
 
         return {
-          screen: Math.round(screen.getBoundingClientRect().bottom),
-          keys: keys === null ? -1 : Math.round(keys.getBoundingClientRect().bottom),
-          cursor: Math.round(cursor.getBoundingClientRect().bottom),
-          rows: document.querySelectorAll(".gt-row").length,
+          height: pageEl.style.height,
+          box: Math.round(box.height),
+          window: window.innerHeight,
+          screenBottom: Math.round(screen.bottom),
+          keysTop: Math.round(keys.top),
+          keysBottom: Math.round(keys.bottom),
+          boxBottom: Math.round(box.bottom),
         };
       });
 
-      // The row of keys is up, and the screen is above it: the last line of the screen is above the keyboard.
-      expect(shown.keys).toBeGreaterThan(0);
-      expect(shown.screen).toBeLessThan(shown.keys);
-      expect(shown.keys).toBeLessThanOrEqual(420);
+      // The page sets no height of its own, and it is as tall as the box that the app hands it.
+      expect(shown.height).toBe("");
+      expect(shown.box).toBeLessThanOrEqual(shown.window);
 
-      // The line being typed is one that fits: the cursor is above the keyboard, and the shell has those rows.
-      expect(shown.cursor).toBeLessThanOrEqual(420);
-      expect(shown.rows).toBeLessThan(before);
-    } finally {
-      await page.close();
-    }
-  }, 30_000);
-
-  test("the screen is whole again when the keyboard goes", async () => {
-    const page = await openIPhone();
-
-    try {
-      const before = await page.$$eval(".gt-row", (rows) => rows.length);
-      const bottom = () =>
-        page.evaluate(() =>
-          Math.round(
-            (document.querySelector(".gt-screen") as HTMLElement).getBoundingClientRect().bottom,
-          ),
-        );
-
-      await tap(page, ".gt-screen");
-      await keyboardCovers(page, 420);
-
-      expect(await bottom()).toBeLessThanOrEqual(420);
-
-      await keyboardCovers(page, 844);
-
-      expect(await bottom()).toBeGreaterThan(420);
-      expect(await page.$$eval(".gt-row", (rows) => rows.length)).toBe(before);
+      // The row is the last line of that box, and the screen ends above it.
+      expect(shown.keysBottom).toBe(shown.boxBottom);
+      expect(shown.screenBottom).toBeLessThanOrEqual(shown.keysTop + 1);
     } finally {
       await page.close();
     }
