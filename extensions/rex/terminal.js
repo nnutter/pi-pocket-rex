@@ -6,52 +6,6 @@ import "./rex-terminal.js";
 import { targetKeyOf } from "./picker.js";
 
 /**
- * How much of a box is in sight: the box, and the part of the window that a keyboard leaves.
- *
- * A phone's keyboard does not change the window -- it covers the lower part of it -- so a box that runs to the bottom of
- * the window reaches below what a person can see. The visual viewport is the part that is left, and a box that is as
- * tall as the two share keeps its last line above the keyboard, where the line being typed can be read.
- */
-export function visibleHeight({ top, bottom }, { top: viewTop, height: viewHeight }) {
-  return Math.max(0, Math.min(bottom, viewTop + viewHeight) - Math.max(top, viewTop));
-}
-
-/**
- * How tall a page is, in the box that the app gives it, when the window shows less of that box than the box is tall.
- *
- * A keyboard does not always make the window shorter: a phone's keyboard covers the lower part of the window, and so
- * does the row of keys that an Android tablet keeps under it while a hardware keyboard is on. The page is still as tall
- * as the window, and the lines behind that row are lines that a person cannot see. The visual viewport is the part
- * that is left, so a page that is as tall as the two share keeps its last line above the row. A window with no visual
- * viewport is one whose own height follows the keyboard, and whose box already does: there is nothing to add up, which
- * is what `null` says. Nor is a window that a person has zoomed into one that a keyboard covers: it shows a part of the
- * page because it is close to it, and the box is the box.
- */
-export function roomHeight(box, view) {
-  if (view === null || view === undefined) return null;
-  if (Math.abs((view.scale ?? 1) - 1) > 0.01) return null;
-
-  const height = visibleHeight(box, view);
-
-  return height > 0 ? height : null;
-}
-
-/**
- * How tall a tablet's docked on-screen keyboard covers, the upper end of it with its predictive bar, by the
- * screen's orientation -- or 0 where no such allowance is the page's to make. Some windows (an iPad's, in
- * Safari and the home-screen app alike) do not shrink the visual viewport for a keyboard at all and do not
- * scroll either, so nothing measuring the viewport learns its height: that a keyboard is up is known only from
- * the focus of the terminal's field. A phone's screen is under the size cut here, and its keyboard shrinks the
- * viewport itself. No pointer query gates this: an iPad reports a fine pointer whether or not one is attached,
- * and a hardware keyboard's own bar is covered by the same allowance, which only leaves a gap above it.
- */
-export function tabletKeyboardHeight({ width, height }) {
-  if (Math.min(width, height) < 600) return 0;
-
-  return height >= width ? 400 : 360;
-}
-
-/**
  * What the bar calls the terminal: the session and the window that it shows, and not the pane, whose name is the
  * program's. A window that has no name of its own falls back to the program's name in it, and a terminal that a page
  * has not opened yet is connecting rather than a terminal that cannot be named.

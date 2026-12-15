@@ -18,7 +18,7 @@
     "version": "0.1.0",
     "source": {
         "repo": "nnutter/pi-pocket-rex",
-        "commit": "e78c2015b13f8199cf5c4e4c11b9c8a7a5a38e21",
+        "commit": "3e24405932303be17ad9a5ea4f1ede194bd51956",
         "path": "extensions"
     },
     "files": [
@@ -34,8 +34,8 @@
         },
         {
             "name": "rex/index.js",
-            "sha256": "bdcb795fc4b54e19646bdc3981649d7ad1daa0e28267c2b80ad21c31ca1a40c0",
-            "size": 57741
+            "sha256": "303f4c5eac1dca251f38b9433796b8aef20d8ae83173d550f6a9dcb85c81dc04",
+            "size": 52611
         },
         {
             "name": "rex/rex-terminal.js",
@@ -44,8 +44,8 @@
         },
         {
             "name": "rex/terminal.js",
-            "sha256": "5bc6dd56b98601595dde4478b234274f35cff52737c79f5b10f430ec8e8a9e08",
-            "size": 31280
+            "sha256": "b7b580776687fd0d1cd681db5146cf3a2b904c053bfec7d91facc85daebd6d65",
+            "size": 28590
         },
         {
             "name": "rex/picker.js",
