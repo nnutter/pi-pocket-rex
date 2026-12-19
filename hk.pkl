@@ -4,10 +4,10 @@
 /// another hk release are other Pkl types, and a config that mixed them would not type-check. The revision is the
 /// newest one released for that hk version.
 amends
-  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Config.pkl"
+  "package://github.com/nnutter/hk-config/releases/download/v2.18.0-0/hk-config@2.18.0-0#/Config.pkl"
 
 import
-  "package://github.com/nnutter/hk-config/releases/download/v2.16.0-0/hk-config@2.16.0-0#/Hooks.pkl"
+  "package://github.com/nnutter/hk-config/releases/download/v2.18.0-0/hk-config@2.18.0-0#/Hooks.pkl"
   as Hooks
 
 /// What no step may rewrite.
