@@ -7,7 +7,7 @@
  *
  * It is a development tool, not part of the extension: what it serves is the module and the browser module themselves.
  */
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import createRex from "../extensions/rex.ts";
@@ -40,10 +40,14 @@ const port = Number(process.env.PORT ?? 4711);
  * An earlier version of this file used the default socket, and a test run took a real session with it. A server of the
  * preview's own, in a folder that is thrown away, is what makes a test safe to run.
  */
-async function previewRex(): Promise<{ endpoint: string; stop: () => void }> {
+async function previewRex(): Promise<{
+  endpoint: string;
+  state?: string;
+  stop: () => Promise<void>;
+}> {
   const named = process.env.REX_PREVIEW_LOCAL;
 
-  if (named !== undefined) return { endpoint: named, stop: () => {} };
+  if (named !== undefined) return { endpoint: named, stop: async () => {} };
 
   const state = mkdtempSync(join(tmpdir(), "rex-preview-"));
   const rexPort = await freePort();
@@ -63,36 +67,50 @@ async function previewRex(): Promise<{ endpoint: string; stop: () => void }> {
 
   const endpoint = `ws://127.0.0.1:${rexPort}`;
   const deadline = Date.now() + 20_000;
-
-  for (;;) {
+  const stop = async () => {
     try {
-      const client = new RexClient({ endpoint, timeoutMs: 2_000 });
+      server.kill();
+    } catch {}
+    try {
+      await server.exited;
+    } catch {}
+  };
 
-      await client.connect();
+  try {
+    for (;;) {
+      try {
+        const client = new RexClient({ endpoint, timeoutMs: 2_000 });
 
-      // One call: a session, and the window with the shell that the preview shows.
-      await client.call("session.create", {
-        label: "Preview",
-        initial_windows: [
-          {
-            layout: {
-              block: { flavor: "com.superlogical.terminal.shell", options: { cwd: root } },
+        await client.connect();
+
+        // One call: a session, and the window with the shell that the preview shows.
+        await client.call("session.create", {
+          label: "Preview",
+          initial_windows: [
+            {
+              layout: {
+                block: { flavor: "com.superlogical.terminal.shell", options: { cwd: root } },
+              },
             },
-          },
-        ],
-      });
+          ],
+        });
 
-      client.close();
+        client.close();
 
-      break;
-    } catch (error) {
-      if (Date.now() > deadline) throw error;
+        break;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
 
-      await Bun.sleep(200);
+        await Bun.sleep(200);
+      }
     }
+  } catch (error) {
+    await stop();
+    rmSync(state, { recursive: true, force: true });
+    throw error;
   }
 
-  return { endpoint, stop: () => server.kill() };
+  return { endpoint, state, stop };
 }
 
 /** A port that nothing is listening on, so that the preview's server is the preview's. */
@@ -106,6 +124,51 @@ async function freePort(): Promise<number> {
 }
 
 const rex = await previewRex();
+
+/** Stop the preview's own Rex server and remove the folders that this run made. */
+let stopping: Promise<void> | undefined;
+const shutdown = (): Promise<void> => {
+  stopping ??= (async () => {
+    try {
+      await rex.stop();
+    } catch {}
+    if (rex.state !== undefined) {
+      try {
+        rmSync(rex.state, { recursive: true, force: true });
+      } catch {}
+    }
+    try {
+      rmSync(process.env.PI_POCKET_DIR!, { recursive: true, force: true });
+    } catch {}
+  })();
+
+  return stopping;
+};
+
+/** The same, for a process that is already on its way out and cannot wait for the server. */
+const shutdownNow = () => {
+  try {
+    void rex.stop();
+  } catch {}
+  if (rex.state !== undefined) {
+    try {
+      rmSync(rex.state, { recursive: true, force: true });
+    } catch {}
+  }
+  try {
+    rmSync(process.env.PI_POCKET_DIR!, { recursive: true, force: true });
+  } catch {}
+};
+
+process.on("exit", shutdownNow);
+
+// `SIGKILL` cannot be caught, so a preview killed with it can leave its server and its folders behind. The signals that
+// a terminal sends, and the end of the process, take them away.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    void shutdown().finally(() => process.exit(0));
+  });
+}
 
 const fake: FakeWeb = fakeWeb({
   settings: {
@@ -241,6 +304,6 @@ async function answer(request: Request): Promise<Response> {
   return new Response("not found", { status: 404 });
 }
 
-Bun.serve({ port, fetch: answer });
+Bun.serve({ port, hostname: "127.0.0.1", fetch: answer });
 
 console.log(`Rex preview: http://127.0.0.1:${port} (Rex at ${rex.endpoint})`);
